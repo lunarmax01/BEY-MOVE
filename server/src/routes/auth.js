@@ -6,6 +6,9 @@ import multer from 'multer';
 import path from 'node:path';
 import { mkdirSync, promises as fs } from 'node:fs';
 import User from '../models/User.js';
+import AuthToken from '../models/AuthToken.js';
+import { sendEmail, mailReady } from '../services/email.js';
+import { createHash } from 'node:crypto';
 import { requireAuth, publicUser } from '../middleware/auth.js';
 
 const router = Router();
@@ -37,13 +40,14 @@ function parseBirthday(value) {
 
 router.post('/signup', limiter, async (req, res, next) => {
   try {
+    if (!mailReady()) return res.status(503).json({ error: 'Ro‘yxatdan o‘tish uchun email xizmati hali sozlanmagan' });
     const { name, password, confirmPassword, dateOfBirth } = req.body || {};
     const email = String(req.body?.email || '').trim().toLowerCase();
     const phone = normalizePhone(req.body?.phone);
     if (typeof name !== 'string' || name.trim().length < 2 || name.length > 100 ||
         !validEmail(email) || !phone || typeof password !== 'string' ||
-        password.length < 10 || password.length > 128 || password !== confirmPassword) {
-      return res.status(400).json({ error: 'Ism, email, telefon va parolni tekshiring (parol kamida 10 belgi)' });
+        password.length < 12 || password.length > 128 || password !== confirmPassword) {
+      return res.status(400).json({ error: 'Ism, email, telefon va parolni tekshiring (parol kamida 12 belgi)' });
     }
     let birth;
     try { birth = parseBirthday(dateOfBirth); }
@@ -54,7 +58,7 @@ router.post('/signup', limiter, async (req, res, next) => {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         user = await User.create({ publicId: 'BEY-' + randomBytes(5).toString('hex').toUpperCase(),
-          name: name.trim(), email, phone, passwordHash, dateOfBirth: birth });
+          name: name.trim(), email, phone, passwordHash, dateOfBirth: birth, emailVerified: false });
         break;
       } catch (error) {
         if (error.code !== 11000) throw error;
@@ -62,11 +66,12 @@ router.post('/signup', limiter, async (req, res, next) => {
       }
     }
     if (!user) return res.status(500).json({ error: 'ID yaratishda xatolik' });
-    req.session.regenerate(error => {
-      if (error) return next(error);
-      req.session.userId = String(user._id);
-      req.session.save(saveError => saveError ? next(saveError) : res.status(201).json({ user: publicUser(user) }));
-    });
+    const token = randomBytes(32).toString('hex');
+    await AuthToken.create({ user: user._id, tokenHash: createHash('sha256').update(token).digest('hex'), kind: 'VERIFY_EMAIL', expiresAt: new Date(Date.now() + 3600000) });
+    try {
+      await sendEmail({ to: email, subject: 'BEY MOVI — Email tasdiqlash', text: `Akkauntingizni tasdiqlang: ${process.env.CLIENT_URL || 'http://localhost:5173'}/verify-email?token=${token}\nHavola 60 daqiqa amal qiladi.` });
+    } catch (sendError) { console.error('Email send failed:', sendError.message); return res.status(503).json({ error: 'Email yuborilmadi. Keyinroq tasdiqlash havolasini qayta so‘rang.' }); }
+    return res.status(201).json({ message: 'Emailga tasdiqlash havolasi yuborildi. Tasdiqlagach tizimga kiring.', verificationRequired: true });
   } catch (error) { next(error); }
 });
 
@@ -75,10 +80,12 @@ router.post('/signin', limiter, async (req, res, next) => {
     const identifier = String(req.body?.identifier || '').trim().toLowerCase();
     const phone = normalizePhone(identifier);
     const user = await User.findOne({ $or: [{ email: identifier }, { phone: phone || '__none__' }] }).select('+passwordHash');
-    const valid = user && await bcrypt.compare(String(req.body?.password || ''), user.passwordHash);
+    const valid = user?.passwordHash && await bcrypt.compare(String(req.body?.password || ''), user.passwordHash);
     if (!valid || user.status !== 'ACTIVE') return res.status(401).json({ error: 'Login yoki parol noto‘g‘ri' });
+    if (user.emailVerified === false) return res.status(403).json({ error: 'Email tasdiqlanmagan. Emailingizni tekshiring.' });
     req.session.regenerate(error => {
       if (error) return next(error);
+      req.session.sessionVersion = user.sessionVersion || 0;
       req.session.userId = String(user._id);
       req.session.cookie.maxAge = req.body?.rememberMe ? 30 * DAY_MS : DAY_MS;
       req.session.save(saveError => saveError ? next(saveError) : res.json({ user: publicUser(user) }));
@@ -87,6 +94,15 @@ router.post('/signin', limiter, async (req, res, next) => {
 });
 
 router.get('/me', requireAuth, (req, res) => res.json({ user: publicUser(req.user) }));
+// Google users can postpone optional profile setup without consuming their 30-day edit.
+router.post('/profile/skip-setup', requireAuth, editLimiter, async (req, res, next) => {
+  try {
+    if (!req.user.googleSub) return res.sendStatus(403);
+    const user = await User.findByIdAndUpdate(req.user._id,
+      { $set: { profileSetupDismissed: true } }, { new: true });
+    return res.json({ user: publicUser(user) });
+  } catch (error) { next(error); }
+});
 router.post('/logout', (req, res, next) => {
   req.session.destroy(error => {
     if (error) return next(error);
@@ -98,11 +114,12 @@ router.post('/logout', (req, res, next) => {
 router.post('/change-password', requireAuth, async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id).select('+passwordHash');
-    if (!await bcrypt.compare(String(req.body?.oldPassword || ''), user.passwordHash)) return res.status(400).json({ error: 'Eski parol noto‘g‘ri' });
+    if (!user.passwordHash || !await bcrypt.compare(String(req.body?.oldPassword || ''), user.passwordHash)) return res.status(400).json({ error: 'Eski parol noto‘g‘ri' });
     if (typeof req.body?.newPassword !== 'string' || req.body.newPassword.length < 10 || req.body.newPassword.length > 128) {
       return res.status(400).json({ error: 'Yangi parol 10–128 belgidan iborat bo‘lsin' });
     }
     user.passwordHash = await bcrypt.hash(req.body.newPassword, 12);
+    user.sessionVersion = (user.sessionVersion || 0) + 1;
     await user.save();
     req.session.regenerate(error => error ? next(error) : res.json({ success: true, signInAgain: true }));
   } catch (error) { next(error); }
@@ -136,7 +153,7 @@ router.patch('/profile', requireAuth, editLimiter, async (req, res, next) => {
       _id: req.user._id,
       status: 'ACTIVE',
       $or: [{ lastProfileEditAt: null }, { lastProfileEditAt: { $exists: false } }, { lastProfileEditAt: { $lte: cutoff } }],
-    }, { $set: { ...patch, lastProfileEditAt: now } }, { new: true, runValidators: true });
+    }, { $set: { ...patch, lastProfileEditAt: now, profileSetupDismissed: true } }, { new: true, runValidators: true });
     if (!user) {
       const latest = await User.findById(req.user._id).select('lastProfileEditAt');
       return res.status(429).json({ error: 'Profil ma’lumotlarini faqat 30 kunda bir marta o‘zgartirish mumkin',

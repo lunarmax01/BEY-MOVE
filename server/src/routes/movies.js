@@ -5,6 +5,7 @@ import Movie from '../models/Movie.js';
 import HomeSlider from '../models/HomeSlider.js';
 import User from '../models/User.js';
 import { requireAuth, isAdult } from '../middleware/auth.js';
+import {canPlay, canDownload} from '../services/storeAccess.js';
 
 const router = Router();
 const categories = ['kino', 'serial', 'anime', 'multfilm', 'kattalar'];
@@ -57,8 +58,12 @@ router.get('/', async (req, res, next) => {
     if (!canSeeRestricted(user)) query.ageRestricted = false;
     const search = String(req.query.search || '').slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (search) query.title = { $regex: search, $options: 'i' };
-    const movies = await Movie.find(query).select('-videoPath -episodes').sort({ createdAt: -1 }).limit(60);
-    return res.json({ movies });
+    const page = Math.min(10000, Math.max(1, Number.parseInt(req.query.page, 10) || 1));
+    const limit = Math.min(60, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+    const results = await Movie.find(query).select('-videoPath -episodes -downloadOptions.videoPath')
+      .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit + 1).lean();
+    const hasMore = results.length > limit;
+    return res.json({ movies: results.slice(0, limit), page, hasMore });
   } catch (error) { next(error); }
 });
 
@@ -70,7 +75,7 @@ router.get('/home-slider', async (_req, res, next) => {
     if (!ids.length) return res.json({ movies: [] });
     const movies = await Movie.find({
       _id: { $in: ids }, published: true, ageRestricted: false,
-    }).select('-videoPath -episodes -createdBy').lean();
+    }).select('-videoPath -episodes -createdBy -downloadOptions.videoPath').lean();
     const byId = new Map(movies.map(movie => [String(movie._id), movie]));
     return res.json({ movies: ids.map(id => byId.get(String(id))).filter(Boolean) });
   } catch (error) { next(error); }
@@ -94,7 +99,7 @@ router.post('/:id/episodes/:episodeId/playback-session', requireAuth, async (req
     const movie = await Movie.findById(req.params.id).select('+episodes.videoPath');
     if (!movie || movie.category !== 'serial' || !movie.published) return res.sendStatus(404);
     if (movie.ageRestricted && !canSeeRestricted(req.user)) return noAccess(res);
-    if (movie.premium && !hasPremium(req.user)) return res.status(403).json({ error: 'Premium talab qilinadi' });
+    if (!await canPlay(movie, req.user)) return res.status(403).json({ error: 'Premium talab qilinadi' });
     const ep = movie.episodes.id(req.params.episodeId);
     if (!ep || !ep.published || !ep.videoPath) return res.sendStatus(404);
     res.json({ streamUrl: `/api/movies/${movie._id}/episodes/${ep._id}/stream` });
@@ -105,7 +110,7 @@ router.get('/:id/episodes/:episodeId/stream', requireAuth, async (req, res, next
     const movie = await Movie.findById(req.params.id).select('+episodes.videoPath');
     if (!movie || movie.category !== 'serial' || !movie.published) return res.sendStatus(404);
     if (movie.ageRestricted && !canSeeRestricted(req.user)) return res.sendStatus(403);
-    if (movie.premium && !hasPremium(req.user)) return res.sendStatus(403);
+    if (!await canPlay(movie, req.user)) return res.sendStatus(403);
     const ep = movie.episodes.id(req.params.episodeId);
     if (!ep?.published || !ep.videoPath) return res.sendStatus(404);
     return streamMp4(req, res, ep.videoPath);
@@ -134,9 +139,23 @@ function streamMp4(req, res, relativeFile) {
   return createReadStream(filepath).pipe(res);
 }
 
+router.get('/:id/download/:quality', requireAuth, async(req,res,next)=>{try {
+  const movie=await Movie.findById(req.params.id).select('+downloadOptions.videoPath');
+  if (!movie?.published) return res.sendStatus(404);
+  if (movie.ageRestricted && !canSeeRestricted(req.user)) return res.sendStatus(403);
+  if (!await canDownload(movie,req.user,req.params.quality)) return res.status(403).json({error:'Yuklab olish huquqi mavjud emas'});
+  const option=movie.downloadOptions.find(v=>v.quality===req.params.quality);
+  if(!option?.videoPath)return res.sendStatus(404);
+  const base=path.resolve(process.cwd(),process.env.UPLOAD_DIR||'./uploads');
+  const filepath=path.resolve(base,option.videoPath);
+  if(!filepath.startsWith(base+path.sep)||!existsSync(filepath))return res.sendStatus(404);
+  res.set({'Content-Type':'video/mp4','Content-Disposition':`attachment; filename="bey-movi-${movie.slug}-${req.params.quality}.mp4"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+  return createReadStream(filepath).pipe(res);
+}catch(e){next(e)}});
+
 router.get('/:slug', async (req, res, next) => {
   try {
-    const movie = await Movie.findOne({ slug: req.params.slug, published: true }).select('-videoPath -episodes.videoPath');
+    const movie = await Movie.findOne({ slug: req.params.slug, published: true }).select('-videoPath -episodes.videoPath -downloadOptions.videoPath');
     if (!movie) return res.status(404).json({ error: 'Kino topilmadi' });
     if (movie.ageRestricted && !canSeeRestricted(await sessionUser(req))) return noAccess(res);
     const safeMovie = movie.toObject();
@@ -152,7 +171,7 @@ router.post('/:id/playback-session', requireAuth, async (req, res, next) => {
     if (!movie?.published) return res.sendStatus(404);
     if (movie.category === 'serial') return res.status(400).json({error:'Serial qismini tanlang'});
     if (movie.ageRestricted && !canSeeRestricted(req.user)) return noAccess(res);
-    if (movie.premium && !hasPremium(req.user)) return res.status(403).json({ error: 'Bu video Premium foydalanuvchilar uchun' });
+    if (!await canPlay(movie, req.user)) return res.status(403).json({ error: 'Bu video Premium foydalanuvchilar uchun' });
     if (!movie.videoPath) return res.status(404).json({ error: 'Video yuklanmagan' });
     return res.json({ streamUrl: `/api/movies/${movie._id}/stream` });
   } catch (error) { next(error); }
@@ -164,7 +183,7 @@ router.get('/:id/stream', requireAuth, async (req, res, next) => {
     if (!movie?.published) return res.sendStatus(404);
     if (movie.category === 'serial') return res.status(400).json({error:'Serial qismini tanlang'});
     if (movie.ageRestricted && !canSeeRestricted(req.user)) return res.sendStatus(403);
-    if (movie.premium && !hasPremium(req.user)) return res.sendStatus(403);
+    if (!await canPlay(movie, req.user)) return res.sendStatus(403);
     if (!movie.videoPath) return res.sendStatus(404);
     const base = path.resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads');
     const filepath = path.resolve(base, movie.videoPath);

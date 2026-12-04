@@ -1,0 +1,9 @@
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://api.YOUR-DOMAIN.com/api/:path*" },
+    { "source": "/sitemap.xml", "destination": "https://api.YOUR-DOMAIN.com/seo/sitemap.xml" },
+    { "source": "/robots.txt", "destination": "https://api.YOUR-DOMAIN.com/seo/robots.txt" },
+    { "source": "/movie/:slug", "destination": "https://api.YOUR-DOMAIN.com/seo/movie/:slug" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

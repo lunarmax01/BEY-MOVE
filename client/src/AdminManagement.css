@@ -1,0 +1,10 @@
+.bey-admin-manage{margin:25px 0}.bey-admin-manage header{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:15px}
+.bey-admin-manage h2{display:flex;gap:12px;align-items:center}.bey-admin-manage h3{display:flex;align-items:center;gap:10px}
+.bey-admin-manage-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px}
+.bey-admin-manage-grid .panel{background:#130f1b;border-color:#543560}.bey-admin-table-scroll{overflow-x:auto;max-height:420px}
+.bey-admin-table-scroll table{width:100%;border-collapse:collapse;font-size:12px}.bey-admin-table-scroll td,.bey-admin-table-scroll th{padding:10px 7px;text-align:left;border-bottom:1px solid #3b2b45}.bey-admin-table-scroll small{display:block;color:#9b96a3;word-break:break-all}
+.bey-admin-table-scroll select{max-width:115px;padding:7px;background:#211928;border:1px solid #51445a;color:white;border-radius:7px}
+.bey-admin-table-scroll button,.bey-admin-comment button{padding:7px 10px;border:1px solid #6c3963;border-radius:8px;color:#fff;background:#321626;cursor:pointer}.bey-admin-table-scroll button:disabled{opacity:.35;cursor:default}
+.bey-ok{color:#69daa5}.bey-warn{color:#ff9581}.bey-admin-comment-scroll{max-height:420px;overflow-y:auto}.bey-admin-comment{border-bottom:1px solid #3a2943;padding:11px 0}.bey-admin-comment small{color:#b191c4;margin-left:10px}.bey-admin-comment p{word-break:break-word;font-size:13px;margin:9px 0}
+.bey-admin-comment button{display:flex;align-items:center;gap:5px}
+@media(max-width:850px){.bey-admin-manage-grid{grid-template-columns:1fr}}

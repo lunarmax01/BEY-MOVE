@@ -112,9 +112,21 @@ const router = Router(); router.use(requireAuth, requireAdmin);
 
 const slugify = s => String(s || '').trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-');
 
-router.get('/dashboard', async (req, res, next) => { try { const [users, movies, premiumUsers] = await Promise.all([User.countDocuments(), Movie.countDocuments(), User.countDocuments({ premiumUntil: { $gt: new Date() } })]); res.json({ users, movies, premiumUsers }) } catch (e) { next(e) } });
+router.get('/dashboard', async (req, res, next) => {
+  try {
+    const [users, movies, premiumUsers, comments, pendingOrders, categories, recentMovies, episodes] = await Promise.all([
+      User.countDocuments(), Movie.countDocuments(), User.countDocuments({ premiumUntil: { $gt: new Date() } }),
+      (await import('../models/MovieComment.js')).default.countDocuments(),
+      (await import('../models/PremiumOrder.js')).default.countDocuments({ status: 'PENDING' }),
+      Movie.aggregate([{ $match: { published: true } }, { $group: { _id: '$category', count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
+      Movie.find().select('title published category createdAt').sort({ createdAt: -1 }).limit(7).lean(),
+      Movie.aggregate([{ $project: { n: { $size: { $ifNull: ['$episodes', []] } } } }, { $group: { _id: null, total: { $sum: '$n' } } }]),
+    ]);
+    res.json({ users, movies, premiumUsers, comments, pendingOrders, categories: categories.map(c => ({category:c._id,count:c.count})), recentMovies, episodeCount: episodes[0]?.total || 0 });
+  } catch (error) { next(error); }
+});
 
-router.get('/movies', async (req, res, next) => { try { res.json({ movies: await Movie.find().select('-videoPath -episodes.videoPath').sort({ createdAt: -1 }).limit(100) }) } catch (e) { next(e) } });
+router.get('/movies', async (req, res, next) => { try { res.json({ movies: await Movie.find().select('-videoPath -episodes.videoPath -downloadOptions.videoPath').sort({ createdAt: -1 }).limit(100) }) } catch (e) { next(e) } });
 
 router.post('/movies', uploadMiddleware, async (req, res, next) => {
 
@@ -164,6 +176,7 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
 
     }
 
+    if (req.body.accessType === 'PURCHASE' && (!Number.isSafeInteger(Number(req.body.purchasePrice)) || Number(req.body.purchasePrice) <= 0 || Number(req.body.purchasePrice) > 1000000000)) throw new Error('Kino sotish narxi noto‘g‘ri');
     const movie = await Movie.create({
 
       title: title.trim(),
@@ -185,6 +198,8 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
       videoPath: files.video ? `movie-media/${files.video}` : '',
 
       premium: parseFlag(req.body.premium),
+      accessType: ['FREE','PREMIUM','PURCHASE'].includes(req.body.accessType) ? req.body.accessType : (parseFlag(req.body.premium) ? 'PREMIUM' : 'FREE'),
+      purchasePrice: req.body.accessType === 'PURCHASE' ? Number(req.body.purchasePrice) : 0,
 
       featured: parseFlag(req.body.featured),
 
@@ -204,7 +219,7 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
 
     await cleanup(req);
 
-    if (/MP4|Rasm|Yil/.test(error.message)) return res.status(400).json({error:error.message});
+    if (/MP4|Rasm|Yil|narxi/.test(error.message)) return res.status(400).json({error:error.message});
 
     next(error);
 
@@ -212,12 +227,92 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
 
 });
 
-router.patch('/movies/:id',async(req,res,next)=>{try{const keys=['title','description','genre','year','poster','banner','premium','featured','published'];const patch=Object.fromEntries(Object.entries(req.body||{}).filter(([k])=>keys.includes(k)));if(patch.published===true){const current=await Movie.findById(req.params.id).select('+episodes.videoPath');if(!current?.videoPath && !(current?.category === 'serial' && current.episodes?.some(e => e.published && e.videoPath)))return res.status(400).json({error:'Nashr qilishdan oldin kino videosini yoki kamida bitta nashr qilingan serial qismini yuklang'});}const movie=await Movie.findByIdAndUpdate(req.params.id,{$set:patch},{new:true,runValidators:true}).select('-videoPath -episodes.videoPath');if(!movie)return res.sendStatus(404);res.json({movie})}catch(e){next(e)}});
+router.patch('/movies/:id',async(req,res,next)=>{try{const keys=['title','description','genre','year','poster','banner','premium','featured','published'];const patch=Object.fromEntries(Object.entries(req.body||{}).filter(([k])=>keys.includes(k)));if(patch.published===true){const current=await Movie.findById(req.params.id).select('+episodes.videoPath');if(!current?.videoPath && !(current?.category === 'serial' && current.episodes?.some(e => e.published && e.videoPath)))return res.status(400).json({error:'Nashr qilishdan oldin kino videosini yoki kamida bitta nashr qilingan serial qismini yuklang'});}const movie=await Movie.findByIdAndUpdate(req.params.id,{$set:patch},{new:true,runValidators:true}).select('-videoPath -episodes.videoPath -downloadOptions.videoPath');if(!movie)return res.sendStatus(404);res.json({movie})}catch(e){next(e)}});
+
+// Kino turi va sotish narxi: server validatsiyasi majburiy.
+router.patch('/movies/:id/pricing', async(req,res,next)=>{try {
+  const {accessType,purchasePrice}=req.body||{};
+  if(!['FREE','PREMIUM','PURCHASE'].includes(accessType))return res.status(400).json({error:'Kirish turi noto‘g‘ri'});
+  const price=Number(purchasePrice||0);
+  if(!Number.isSafeInteger(price)||price<0||price>1000000000 || (accessType==='PURCHASE'&&price===0))return res.status(400).json({error:'Sotiladigan kino uchun musbat narx kiriting'});
+  const movie=await Movie.findByIdAndUpdate(req.params.id,{$set:{accessType,premium:accessType==='PREMIUM',purchasePrice:accessType==='PURCHASE'?price:0}},{new:true,runValidators:true}).select('-videoPath -episodes.videoPath -downloadOptions.videoPath');
+  if(!movie)return res.sendStatus(404);
+  res.json({movie});
+}catch(e){next(e)}});
+const qualityUpload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,tempDir),filename:(_r,_f,cb)=>cb(null,crypto.randomUUID()+'.tmp')}),limits:{fileSize:MAX_UPLOAD_BYTES,files:1}}).single('video');
+router.put('/movies/:id/download/:quality', (req,res,next)=>qualityUpload(req,res,e=>e?res.status(400).json({error:'Fayl yuklash xatosi yoki hajm limiti'}):next()),async(req,res,next)=>{
+ let moved=null;
+ try {
+  if(!['360p','480p','720p','1080p','4K'].includes(req.params.quality))return res.sendStatus(400);
+  const price=Number(req.body?.price);
+  if(!Number.isSafeInteger(price)||price<0||price>1000000000)return res.status(400).json({error:'Narx noto‘g‘ri'});
+  if(!req.file)return res.status(400).json({error:'Sifatga mos MP4 fayl yuklang'});
+  const movie=await Movie.findById(req.params.id).select('+downloadOptions.videoPath');
+  if(!movie)return res.sendStatus(404);
+  const uploaded=await verify(req.file,'video');moved=uploaded.storedPath;
+  const existing=movie.downloadOptions.find(o=>o.quality===req.params.quality);
+  const previous=existing?.videoPath;
+  if(existing){existing.price=price;existing.videoPath='movie-media/'+uploaded.filename}
+  else movie.downloadOptions.push({quality:req.params.quality,price,videoPath:'movie-media/'+uploaded.filename});
+  await movie.save();moved=null;
+  if(previous){const previousFile=path.resolve(mediaRoot,previous);if(previousFile.startsWith(mediaDir+path.sep))await fs.unlink(previousFile).catch(()=>{});}
+  res.json({success:true,quality:req.params.quality,price});
+ }catch(e){next(e)}finally{if(moved)await fs.unlink(moved).catch(()=>{});if(req.file?.path)await fs.unlink(req.file.path).catch(()=>{});}
+});
 
 router.post('/categories',async(req,res,next)=>{try{const slug=slugify(req.body?.slug||req.body?.name);if(!slug||slug.length>64)return res.status(400).json({error:'Slug noto‘g‘ri'});const category=await Category.create({name:String(req.body.name).trim(),slug,description:String(req.body.description||'')});res.status(201).json({category})}catch(e){next(e)}});
 
-router.get('/users',async(req,res,next)=>{try{res.json({users:await User.find().select('name publicId email phone role premiumUntil createdAt').limit(100)})}catch(e){next(e)}});
+router.get('/users',async(req,res,next)=>{try{res.json({users:await User.find().select('name publicId email phone role status premiumUntil createdAt').limit(100)})}catch(e){next(e)}});
 
+router.patch('/users/:id', async (req, res, next) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
+    const { role, status } = req.body || {};
+    if ((role === undefined && status === undefined) || Object.keys(req.body || {}).some(k => !['role','status'].includes(k))) return res.sendStatus(400);
+    if (String(req.user._id) === req.params.id) return res.status(403).json({ error: 'O‘z rolingizni yoki holatingizni o‘zgartira olmaysiz' });
+    const target = await User.findById(req.params.id);
+    if (!target) return res.sendStatus(404);
+    if (req.user.role !== 'SUPER_ADMIN' && ['ADMIN','SUPER_ADMIN'].includes(target.role)) return res.sendStatus(403);
+    if (role !== undefined) {
+      if (req.user.role !== 'SUPER_ADMIN') return res.sendStatus(403);
+      if (!['USER','MODERATOR','ADMIN','SUPER_ADMIN'].includes(role)) return res.sendStatus(400);
+      target.role = role;
+    }
+    if (status !== undefined) {
+      if (!['ACTIVE','SUSPENDED'].includes(status)) return res.sendStatus(400);
+      target.status = status;
+    }
+    // Prevent the last super admin from being removed or suspended.
+    if (target.isModified('role') || target.isModified('status')) {
+      const wasSuper = await User.exists({ _id: target._id, role: 'SUPER_ADMIN', status: 'ACTIVE' });
+      if (wasSuper && !(target.role === 'SUPER_ADMIN' && target.status === 'ACTIVE')) {
+        const count = await User.countDocuments({ role: 'SUPER_ADMIN', status: 'ACTIVE' });
+        if (count <= 1) return res.status(409).json({ error: 'Oxirgi Super Admin o‘zgartirilmaydi' });
+      }
+    }
+    await target.save();
+    return res.json({ user: { id: target._id, role: target.role, status: target.status } });
+  } catch (error) { next(error); }
+});
+router.get('/comments', async (_req, res, next) => {
+  try {
+    const Comment = (await import('../models/MovieComment.js')).default;
+    const comments = await Comment.find().sort({createdAt:-1}).limit(100)
+      .populate('user', 'name').populate('movie', 'title').lean();
+    res.json({comments: comments.map(c=>({id:String(c._id),body:c.body,author:c.user?{name:c.user.name}:null,movie:c.movie?{title:c.movie.title}:null}))});
+  } catch(error){next(error)}
+});
+router.delete('/comments/:id', async(req,res,next)=>{
+  try{
+    if(!/^[a-f0-9]{24}$/i.test(req.params.id))return res.sendStatus(400);
+    const Comment=(await import('../models/MovieComment.js')).default;
+    const c=await Comment.findById(req.params.id);
+    if(!c)return res.sendStatus(404);
+    await Comment.updateMany({parentId:c._id},{$set:{parentId:null}});
+    await c.deleteOne();
+    res.json({success:true});
+  }catch(error){next(error)}
+});
 router.post('/premium/grant',async(req,res,next)=>{try{const user=await User.findOne({publicId:String(req.body.publicId||'')});const days=Number(req.body.days);if(!user)return res.sendStatus(404);if(!Number.isInteger(days)||days<1||days>366)return res.status(400).json({error:'Muddat 1–366 kun bo‘lishi kerak'});const from=user.premiumUntil>new Date()?user.premiumUntil:new Date();user.premiumUntil=new Date(from.getTime()+days*86400000);await user.save();res.json({publicId:user.publicId,premiumUntil:user.premiumUntil})}catch(e){next(e)}});
 
 // ---- Safe administration of movies and their locally uploaded media ----

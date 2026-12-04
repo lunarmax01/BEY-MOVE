@@ -1638,3 +1638,4 @@ footer {
     background: #080808ce;
     border-color: #ffffff70
 }
+.bey-load-more{display:flex;justify-content:center;align-items:center;margin:14px auto 50px}

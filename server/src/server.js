@@ -13,6 +13,9 @@ import auth from './routes/auth.js';
 import movies from './routes/movies.js';
 import admin from './routes/admin.js';
 import social from './routes/social.js';
+import identity from './routes/identity.js';
+import seo from './routes/seo.js';
+import store from './routes/store.js';
 import Category from './models/Category.js';
 
 // Atlas SRV DNS kerak bo‘lsa .env orqali DNS resolver sozlanadi.
@@ -31,6 +34,7 @@ if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
 app.use(helmet());
 app.use(cors({ origin: clientUrl, credentials: true }));
 app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(session({
   name: 'bey.sid', secret: process.env.SESSION_SECRET,
   resave: false, saveUninitialized: false,
@@ -43,11 +47,14 @@ app.use('/api', (req, res, next) => {
   if (origin && origin !== clientUrl) return res.status(403).json({ error: 'So‘rov manbasi ruxsat etilmagan' });
   next();
 });
+app.use('/api/store', store);
 app.use('/api/premium', premium);
 app.use('/api/auth', auth);
 app.use('/api/movies', movies);
 app.use('/api/admin', admin);
 app.use('/api/social', social);
+app.use('/api/identity', identity);
+app.use('/seo', seo);
 app.get('/api/categories', async (_req, res, next) => {
   try { res.json({ categories: await Category.find({ published: true }).sort({ order: 1 }) }); }
   catch (error) { next(error); }

@@ -6,6 +6,7 @@ import Movie from '../models/Movie.js';
 import MovieReview from '../models/MovieReview.js';
 import MovieComment from '../models/MovieComment.js';
 import { requireAuth, isAdult } from '../middleware/auth.js';
+import {canPlay} from '../services/storeAccess.js';
 
 const router = Router();
 const admins = new Set(['ADMIN', 'SUPER_ADMIN']);
@@ -14,7 +15,7 @@ const idOk = id => mongoose.isValidObjectId(id);
 
 async function visibleMovie(req, res) {
   if (!idOk(req.params.movieId)) { res.status(400).json({ error: 'Kino ID noto‘g‘ri' }); return null; }
-  const movie = await Movie.findById(req.params.movieId).select('title slug poster year genre category ageRestricted published premium');
+  const movie = await Movie.findById(req.params.movieId).select('title slug poster year genre category ageRestricted published premium accessType');
   if (!movie || !movie.published) { res.status(404).json({ error: 'Kino topilmadi' }); return null; }
   if (movie.ageRestricted && !isAdult(req.user)) {
     res.status(403).json({ error: 'Yoshga oid cheklov' }); return null;
@@ -22,10 +23,16 @@ async function visibleMovie(req, res) {
   return movie;
 }
 
-// Faqat login qilgan foydalanuvchilarning shaxsiy ro‘yxati.
-router.use(requireAuth);
+// Public review reading; mutations and favorites remain authenticated.
+async function optionalUser(req, res, next) {
+  try {
+    if (req.session?.userId) { const u = await User.findById(req.session.userId); if (u?.status === 'ACTIVE' && (u.sessionVersion || 0) === (req.session.sessionVersion || 0)) req.user = u; }
+    next();
+  } catch (error) { next(error); }
+}
+router.use(optionalUser);
 
-router.get('/favorites', async (req, res, next) => {
+router.get('/favorites', requireAuth, async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id).select('favorites').lean();
     const ids = user?.favorites || [];
@@ -49,8 +56,8 @@ router.get('/movies/:movieId', async (req, res, next) => {
       MovieComment.find({ movie: movie._id })
         .sort({ createdAt: -1 }).limit(100)
         .populate('user', 'name avatar premiumUntil role').lean(),
-      MovieReview.findOne({ movie: movie._id, user: req.user._id }).select('score').lean(),
-      User.findById(req.user._id).select('favorites').lean(),
+      req.user ? MovieReview.findOne({ movie: movie._id, user: req.user._id }).select('score').lean() : Promise.resolve(null),
+      req.user ? User.findById(req.user._id).select('favorites').lean() : Promise.resolve(null),
     ]);
     const commentsSafe = comments.map(comment => ({
       id: String(comment._id),
@@ -58,7 +65,7 @@ router.get('/movies/:movieId', async (req, res, next) => {
       body: comment.body,
       createdAt: comment.createdAt,
       author: { name: comment.user?.name || 'Foydalanuvchi', avatar: comment.user?.avatar || '', premium: !!comment.user?.premiumUntil && new Date(comment.user.premiumUntil) > new Date() },
-      canDelete: String(comment.user?._id) === String(req.user._id) || admins.has(req.user.role),
+      canDelete: !!req.user && (String(comment.user?._id) === String(req.user._id) || admins.has(req.user.role)),
     }));
     res.json({
       favorite: (user?.favorites || []).some(id => String(id) === String(movie._id)),
@@ -69,7 +76,7 @@ router.get('/movies/:movieId', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/movies/:movieId/favorite', limited, async (req, res, next) => {
+router.put('/movies/:movieId/favorite', requireAuth, limited, async (req, res, next) => {
   try {
     const movie = await visibleMovie(req, res);
     if (!movie) return;
@@ -83,10 +90,11 @@ router.put('/movies/:movieId/favorite', limited, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/movies/:movieId/rating', limited, async (req, res, next) => {
+router.put('/movies/:movieId/rating', requireAuth, limited, async (req, res, next) => {
   try {
     const movie = await visibleMovie(req, res);
     if (!movie) return;
+    if (!await canPlay(movie,req.user)) return res.status(403).json({error:'Baholash uchun kinoga kirish huquqi kerak'});
     const score = req.body?.score;
     if (!Number.isInteger(score) || score < 1 || score > 5)
       return res.status(400).json({ error: 'Baho 1 dan 5 gacha bo‘lsin' });
@@ -102,10 +110,11 @@ router.put('/movies/:movieId/rating', limited, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post('/movies/:movieId/comments', limited, async (req, res, next) => {
+router.post('/movies/:movieId/comments', requireAuth, limited, async (req, res, next) => {
   try {
     const movie = await visibleMovie(req, res);
     if (!movie) return;
+    if (!await canPlay(movie,req.user)) return res.status(403).json({error:'Kommentariya yozish uchun kinoni sotib oling yoki Premium oling'});
     const body = String(req.body?.body || '').trim();
     if (body.length < 2 || body.length > 1200) return res.status(400).json({ error: 'Kommentariya 2–1200 belgidan iborat bo‘lsin' });
     const parent = req.body?.parentId || null;
@@ -117,7 +126,7 @@ router.post('/movies/:movieId/comments', limited, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.delete('/movies/:movieId/comments/:commentId', limited, async (req, res, next) => {
+router.delete('/movies/:movieId/comments/:commentId', requireAuth, limited, async (req, res, next) => {
   try {
     const movie = await visibleMovie(req, res);
     if (!movie) return;

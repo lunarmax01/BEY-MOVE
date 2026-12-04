@@ -4,7 +4,7 @@ export async function requireAuth(req, res, next) {
   try {
     if (!req.session?.userId) return res.status(401).json({ error: 'Davom etish uchun tizimga kiring' });
     const user = await User.findById(req.session.userId);
-    if (!user || user.status !== 'ACTIVE') return res.status(401).json({ error: 'Sessiya yaroqsiz' });
+    if (!user || user.status !== 'ACTIVE' || (user.sessionVersion || 0) !== (req.session.sessionVersion || 0)) return res.status(401).json({ error: 'Sessiya yaroqsiz' });
     req.user = user;
     next();
   } catch (error) { next(error); }
@@ -21,7 +21,8 @@ export function publicUser(user) {
     email: user.email, phone: user.phone, role: user.role,
     createdAt: user.createdAt, premiumUntil: user.premiumUntil,
     dateOfBirth: user.dateOfBirth, avatar: user.avatar || '',
-    lastProfileEditAt: user.lastProfileEditAt || null,
+    lastProfileEditAt: user.lastProfileEditAt || null, emailVerified: user.emailVerified !== false, authProvider: user.googleSub ? 'google' : 'password',
+    needsProfileCompletion: Boolean(user.googleSub && !user.profileSetupDismissed && (!user.phone || !user.dateOfBirth)),
   };
 }
 

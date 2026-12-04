@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Clapperboard, Play, Plus, Trash2, Pencil, Crown, Upload, Check, LockKeyhole } from 'lucide-react';
 import toast from 'react-hot-toast';
 import './SeriesStudio.css';
@@ -146,6 +147,7 @@ export function SeriesPlayer({ api, movie, userId }) {
   const next = episodes[position + 1];
   async function openEpisode(ep, autoplay=true) {
     if (!ep) return;
+    if (!userId) { setError('Qismlarni tomosha qilish uchun ro‘yxatdan o‘ting yoki kiring.'); return; }
     setError(''); setSrc('');setActive(ep);setSeason(ep.season);
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
@@ -165,8 +167,9 @@ export function SeriesPlayer({ api, movie, userId }) {
     try {localStorage.setItem(storageKey, JSON.stringify({episodeId:active._id,seconds:Math.floor(player.current.currentTime),updatedAt:now}));}catch{}
   }
   return <section className="series-watch"><div className="series-watch-heading"><span className="section-kicker">BEY MOVI · SERIAL</span><h2>Tomosha qilish</h2><p>Qismni tanlang va tomoshani davom ettiring.</p></div>
+    {!userId && <p className="muted">Qismlar ro‘yxati hammaga ochiq. Tomosha uchun <Link to="/signin">tizimga kiring</Link>.</p>}
     <div className="series-player-layout"><div className="series-player-col">
-      <div className="series-screen">{src ? <video key={src} ref={player} src={src} controls playsInline onLoadedMetadata={()=>{if(resumeAt.current>0 && resumeAt.current<player.current.duration-10)player.current.currentTime=resumeAt.current;}} onTimeUpdate={()=>saveProgress()} onPause={()=>saveProgress(true)} onEnded={()=>{saveProgress(true);if(next)openEpisode(next);}}/> : <div className="series-screen-poster" style={{backgroundImage: movie.banner?`linear-gradient(0deg,#090909dd,#09090944),url(${movie.banner})`:undefined}}><Clapperboard size={45}/><strong>{active ? `${active.season}-mavsum · ${active.number}-qism` : 'Qismlar hali mavjud emas'}</strong><button className="btn red" disabled={!active} onClick={()=>openEpisode(active)}><Play size={16}/> Tomosha qilish</button></div>}</div>
+      <div className="series-screen">{src ? <video key={src} ref={player} src={src} controls playsInline controlsList="nodownload noremoteplayback" disablePictureInPicture onContextMenu={e=>e.preventDefault()} onLoadedMetadata={()=>{if(resumeAt.current>0 && resumeAt.current<player.current.duration-10)player.current.currentTime=resumeAt.current;}} onTimeUpdate={()=>saveProgress()} onPause={()=>saveProgress(true)} onEnded={()=>{saveProgress(true);if(next)openEpisode(next);}}/> : <div className="series-screen-poster" style={{backgroundImage: movie.banner?`linear-gradient(0deg,#090909dd,#09090944),url(${movie.banner})`:undefined}}><Clapperboard size={45}/><strong>{active ? `${active.season}-mavsum · ${active.number}-qism` : 'Qismlar hali mavjud emas'}</strong><button className="btn red" disabled={!active} onClick={()=>openEpisode(active)}><Play size={16}/> Tomosha qilish</button></div>}</div>
       {error && <p className="series-error">{error}</p>}
       {active && <div className="series-playing-meta"><small>S{active.season} · E{active.number} {active.duration?`· ${active.duration} daqiqa`:''}</small><h3>{active.title}</h3><p>{active.description || movie.description}</p><button disabled={!next} className="btn outline tiny" onClick={()=>openEpisode(next)}>Keyingi qism <ChevronRight size={16}/></button></div>}
     </div><aside className="series-side"><div className="series-side-top"><div><strong>Qismlar</strong><span>{episodes.length} ta qism</span></div><select value={season} onChange={e=>setSeason(Number(e.target.value))} aria-label="Mavsum tanlash">{seasons.map(s=><option value={s} key={s}>{s}-mavsum</option>)}</select></div><div className="series-list"><AnimatePresence mode="popLayout">{visible.map(ep=><motion.button layout key={ep._id} className={'series-episode-card '+(ep._id===active?._id?'chosen':'')} initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0}} onClick={()=>openEpisode(ep)}><div className="series-episode-number">{String(ep.number).padStart(2,'0')}</div><div><strong>{ep.title}</strong><small>{ep.duration?`${ep.duration} daqiqa`:'Serial qismi'}</small><p>{ep.description||'Tomosha qilish uchun bosing'}</p></div><Play size={18}/></motion.button>)}</AnimatePresence>{!visible.length && <p className="muted">Bu mavsum uchun nashr qilingan qismlar yo‘q.</p>}</div></aside></div>

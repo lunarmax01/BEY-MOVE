@@ -7,7 +7,7 @@ import './MovieCommunity.css';
 
 const numberText = number => new Intl.NumberFormat('uz-UZ').format(number || 0);
 
-export function MovieCommunity({ api, movie }) {
+export function MovieCommunity({ api, movie, user }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
@@ -29,18 +29,19 @@ export function MovieCommunity({ api, movie }) {
     catch (err) { toast.error(err.response?.data?.error || 'So‘rov bajarilmadi'); }
     finally { setBusy(false); }
   };
-  const toggleFavorite = () => run(async () => {
+  const toggleFavorite = () => { if (!user) return toast('Sevimlilarga qo‘shish uchun kiring'); return run(async () => {
     const value = !data.favorite;
     await api.put(`/social/movies/${movie._id}/favorite`, { favorite: value });
     toast.success(value ? 'Sevimlilarga qo‘shildi!' : 'Sevimlilardan olindi');
-  });
-  const rate = score => run(async () => {
+  }); };
+  const rate = score => { if (!user) return toast('Baholash uchun kiring'); return run(async () => {
     await api.put(`/social/movies/${movie._id}/rating`, { score });
     setRatingBurst(v => v + 1);
     toast.success('Bahoyingiz saqlandi!');
-  });
+  }); };
   const submit = event => {
     event.preventDefault();
+    if (!user) return toast('Kommentariya uchun kiring');
     const body = text.trim();
     if (body.length < 2) return;
     run(async () => {
@@ -65,17 +66,18 @@ export function MovieCommunity({ api, movie }) {
     {data && <>
       <div className="bey-rating-panel">
         <div className="bey-rating-summary"><strong>{data.rating.average.toFixed(1)}</strong><span>5 dan · {numberText(data.rating.count)} ta baho</span></div>
-        <div className="bey-rating-choice"><h3>O‘z bahoyingizni bering</h3><div className="bey-stars" role="group" aria-label="1 dan 5 yulduzgacha baholang">
-          {[1,2,3,4,5].map(n => <button type="button" key={n} disabled={busy} onClick={() => rate(n)} aria-label={`${n} yulduz`} aria-pressed={data.userRating === n} className={n <= data.userRating ? 'selected' : ''}><Star size={30} fill={n <= data.userRating ? 'currentColor' : 'none'}/></button>)}
+        <div className="bey-rating-choice"><h3>{user ? "O‘z bahoyingizni bering" : "Baholash uchun tizimga kiring"}</h3><div className="bey-stars" role="group" aria-label="1 dan 5 yulduzgacha baholang">
+          {[1,2,3,4,5].map(n => <button type="button" key={n} disabled={busy || !user} onClick={() => rate(n)} aria-label={`${n} yulduz`} aria-pressed={data.userRating === n} className={n <= data.userRating ? 'selected' : ''}><Star size={30} fill={n <= data.userRating ? 'currentColor' : 'none'}/></button>)}
         </div><small>{data.userRating ? `Sizning bahoyingiz: ${data.userRating}/5 · O‘zgartirish mumkin` : 'Baholash uchun yulduzni bosing'}</small></div>
         <AnimatePresence>{ratingBurst > 0 && <motion.div key={ratingBurst} className="bey-rating-celebrate" initial={{opacity:0,scale:.75,y:14}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0}} transition={{type:'spring',stiffness:230,damping:16}}><Star fill="currentColor" size={19}/> BEY RATING!</motion.div>}</AnimatePresence>
       </div>
       <div className="bey-comments-head"><h3><MessageCircle size={21}/> Muhokama</h3><span>{numberText(data.comments.length)} ta so‘nggi fikr</span></div>
+      {!user && <div className="bey-community-signin"><span>Kommentariya yozish, baholash va saqlash uchun akkauntga kiring.</span><Link className="btn red tiny" to="/signin">Kirish</Link><Link className="btn outline tiny" to="/signup">Ro‘yxatdan o‘tish</Link></div>}
       {replyTo && <div className="bey-reply-context">Javob yozilmoqda <button type="button" onClick={() => setReplyTo(null)}>Bekor qilish</button></div>}
-      <form className="bey-comment-form" onSubmit={submit}><textarea value={text} onChange={e => setText(e.target.value)} maxLength={1200} rows={3} placeholder="Kino haqida fikringizni yozing... (2–1200 belgi)" /><div><span>{text.length}/1200</span><button className="bey-send" disabled={busy || text.trim().length < 2}><Send size={16}/> Kommentariya yuborish</button></div></form>
+      {user && <form className="bey-comment-form" onSubmit={submit}><textarea value={text} onChange={e => setText(e.target.value)} maxLength={1200} rows={3} placeholder="Kino haqida fikringizni yozing... (2–1200 belgi)" /><div><span>{text.length}/1200</span><button className="bey-send" disabled={busy || text.trim().length < 2}><Send size={16}/> Kommentariya yuborish</button></div></form>}
       <div className="bey-comment-list">{data.comments.length ? data.comments.map(c => <article className={'bey-comment ' + (c.parentId ? 'is-reply' : '')} key={c.id}>
         <div className="bey-comment-avatar">{c.author.avatar ? <img src={c.author.avatar} alt="" loading="lazy"/> : c.author.name?.slice(0,1).toUpperCase()}</div>
-        <div className="bey-comment-main"><div className="bey-comment-meta"><strong>{c.author.name}</strong>{c.author.premium && <span className="bey-premium-mini"><Crown size={12}/> PREMIUM</span>}<time>{new Date(c.createdAt).toLocaleDateString('uz-UZ')}</time></div>{c.parentId && <span className="bey-reply-label"><CornerDownRight size={13}/> Javob</span>}<p>{c.body}</p><div className="bey-comment-actions"><button type="button" onClick={() => {setReplyTo(c.id);document.querySelector('.bey-comment-form textarea')?.focus()}}>Javob berish</button>{c.canDelete && <button type="button" onClick={() => remove(c.id)}><Trash2 size={13}/> O‘chirish</button>}</div></div>
+        <div className="bey-comment-main"><div className="bey-comment-meta"><strong>{c.author.name}</strong>{c.author.premium && <span className="bey-premium-mini"><Crown size={12}/> PREMIUM</span>}<time>{new Date(c.createdAt).toLocaleDateString('uz-UZ')}</time></div>{c.parentId && <span className="bey-reply-label"><CornerDownRight size={13}/> Javob</span>}<p>{c.body}</p><div className="bey-comment-actions">{user && <button type="button" onClick={() => {setReplyTo(c.id);document.querySelector('.bey-comment-form textarea')?.focus()}}>Javob berish</button>}{c.canDelete && <button type="button" onClick={() => remove(c.id)}><Trash2 size={13}/> O‘chirish</button>}</div></div>
       </article>) : <p className="bey-comments-empty">Birinchi bo‘lib ushbu kino haqida fikr bildiring!</p>}</div>
     </>}
   </section>;
