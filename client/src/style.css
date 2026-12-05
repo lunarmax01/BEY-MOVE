@@ -1638,4 +1638,292 @@ footer {
     background: #080808ce;
     border-color: #ffffff70
 }
-.bey-load-more{display:flex;justify-content:center;align-items:center;margin:14px auto 50px}
+
+.bey-load-more {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 14px auto 50px
+}
+
+/* BEY MOVI V6: modal tools and premium checkout */
+.bey-tool-card {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 9px;
+    min-height: 155px;
+    width: calc(25% - 18px);
+    min-width: 185px;
+    margin: 12px 9px 12px 0;
+    padding: 23px;
+    border-radius: 18px;
+    border: 1px solid #412027;
+    background: linear-gradient(140deg, #211116, #131316);
+    color: white;
+    cursor: pointer;
+    text-align: left;
+    transition: transform .2s, border-color .2s, box-shadow .2s
+}
+
+.bey-tool-card:hover {
+    transform: translateY(-4px);
+    border-color: #f1273e;
+    box-shadow: 0 12px 35px #a9162d30
+}
+
+.bey-tool-card .bey-tool-icon {
+    color: #ff3450
+}
+
+.bey-tool-card strong {
+    font-size: 15px
+}
+
+.bey-tool-card small {
+    color: #aaa
+}
+
+.bey-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(0, 0, 0, .76);
+    backdrop-filter: blur(13px);
+    -webkit-backdrop-filter: blur(13px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 22px;
+    overscroll-behavior: contain
+}
+
+.bey-modal-panel {
+    display: flex;
+    flex-direction: column;
+    max-height: min(90vh, 980px);
+    max-width: min(1150px, 100%);
+    width: 100%;
+    border: 1px solid #652831;
+    border-radius: 22px;
+    background: #121215;
+    box-shadow: 0 30px 85px #000d;
+    color: #fff;
+    overflow: hidden;
+    outline: 0
+}
+
+.bey-modal-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 23px;
+    border-bottom: 1px solid #363038;
+    flex-shrink: 0
+}
+
+.bey-modal-title h2 {
+    margin: 0;
+    font-size: 21px
+}
+
+.bey-modal-title button {
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: #351b23;
+    color: #fff;
+    border-radius: 10px;
+    padding: 9px;
+    cursor: pointer
+}
+
+.bey-modal-body {
+    overflow: auto;
+    padding: 22px;
+    overscroll-behavior: contain;
+    min-height: 0
+}
+
+.bey-modal-body .admin-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px
+}
+
+.bey-modal-body .admin-columns>* {
+    min-width: 0
+}
+
+@media(max-width:900px) {
+    .bey-tool-card {
+        width: calc(50% - 16px)
+    }
+
+    .bey-modal-body .admin-columns {
+        grid-template-columns: 1fr
+    }
+}
+
+@media(max-width:560px) {
+    .bey-tool-card {
+        width: calc(50% - 14px);
+        min-width: 0;
+        padding: 14px;
+        min-height: 135px
+    }
+
+    .bey-modal-backdrop {
+        padding: 8px
+    }
+
+    .bey-modal-panel {
+        max-height: 96vh
+    }
+
+    .bey-modal-body {
+        padding: 12px
+    }
+}
+
+.bey-custom-logo {
+    height: 38px;
+    max-width: 145px;
+    object-fit: contain;
+    vertical-align: middle;
+    margin-right: 10px
+}
+
+.intro-logo-image {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: min(320px, 75vw);
+    max-height: 160px;
+    object-fit: contain;
+    margin: 0 auto 20px
+}
+
+
+
+/* =========================================
+   BEY MOVI — HIDE ALL SCROLLBARS
+   Scroll ishlaydi, scrollbar ko'rinmaydi
+========================================= */
+
+/* Chrome, Edge, Safari */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+/* Firefox */
+html,
+body,
+* {
+    scrollbar-width: none !important;
+}
+
+/* Internet Explorer / eski Edge */
+html,
+body,
+* {
+    -ms-overflow-style: none;
+}
+
+/* Sahifaning asosiy sozlamasi */
+html,
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100%;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+/* BEY MOVI — cinematic dark-red premium pricing cards */
+.premium-section .bey-premium-pricing {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 17px;
+  margin: 32px 0 18px;
+}
+.premium-section .bey-premium-price-card {
+  position: relative;
+  display: block;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  min-height: 385px;
+  padding: 0;
+  text-align: left;
+  color: #fff;
+  background: #0c0b0e;
+  border: 1px solid rgba(235, 75, 93, .21);
+  border-radius: 16px;
+  box-shadow: 0 18px 56px rgba(0,0,0,.3);
+  cursor: pointer;
+  transition: transform .35s ease, border-color .35s ease, box-shadow .35s ease;
+}
+.premium-section .bey-premium-price-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 180px;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(255,246,246,.13), rgba(141,7,34,.08) 60%, transparent);
+}
+.premium-section .bey-premium-orb {
+  position: absolute;
+  top: -134px;
+  right: -55px;
+  width: 315px;
+  height: 230px;
+  border-radius: 50%;
+  z-index: -1;
+  opacity: .95;
+  background: radial-gradient(ellipse at 48% 50%, rgba(255,244,241,.88) 0%, rgba(255,94,107,.88) 21%, rgba(219,8,46,.75) 40%, rgba(92,5,31,.2) 67%, transparent 75%);
+  filter: blur(24px);
+  animation: bey-premium-orb-float 7s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+.premium-section .bey-premium-price-card:nth-child(2) .bey-premium-orb {
+  right: -12px;
+  animation-delay: -2s;
+  background: radial-gradient(ellipse, rgba(255,243,241,.96), rgba(255,84,98,.85) 25%, rgba(179,0,36,.62) 50%, transparent 75%);
+}
+.premium-section .bey-premium-price-card:nth-child(3) .bey-premium-orb {
+  right: -95px;
+  animation-delay: -4s;
+}
+.premium-section .bey-premium-price-content {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 385px;
+  padding: 32px 24px 22px;
+}
+.premium-section .bey-premium-plan-name {font-size: 14px; font-weight: 600; color: #ece1e3;}
+.premium-section .bey-premium-price {display: block; margin-top: 9px; font-weight: 800; font-size: clamp(27px, 3vw, 41px); letter-spacing: -1px; white-space: nowrap; font-variant-numeric: tabular-nums;}
+.premium-section .bey-premium-price small {font-size: 13px; font-weight: 500; color: #c9bec0; letter-spacing: 0;}
+.premium-section .bey-premium-divider {display: flex; align-items: center; gap: 10px; margin-top: 32px; margin-bottom: 18px; font-size: 12px; color: #a99ca1;}
+.premium-section .bey-premium-divider::before, .premium-section .bey-premium-divider::after {content:''; height:1px; background:rgba(255,255,255,.14); flex:1;}
+.premium-section .bey-premium-benefits {display:flex; flex-direction:column; gap: 14px; padding-bottom: 28px;}
+.premium-section .bey-premium-benefits > span {display:flex; align-items:flex-start; gap:10px; font-size: 12px; line-height:1.5; color: #ccc5c8;}
+.premium-section .bey-premium-benefits svg {flex:0 0 auto; color:#ff6678;}
+.premium-section .bey-premium-price-action {margin-top:auto; display:flex; justify-content:center; align-items:center; gap:9px; border-radius: 999px; padding:13px 14px; background:#262428; color:white; font-size:13px; font-weight:700; transition:background .25s ease;}
+.premium-section .bey-premium-price-card:nth-child(2) .bey-premium-price-action {background:#be0d25;}
+.premium-section .bey-premium-price-card:hover, .premium-section .bey-premium-price-card:focus-visible {transform:translateY(-7px); border-color:#ff526b; box-shadow:0 25px 70px rgba(180,15,45,.22); outline:none;}
+.premium-section .bey-premium-price-card:hover .bey-premium-price-action, .premium-section .bey-premium-price-card:focus-visible .bey-premium-price-action {background:#ed1735;}
+.premium-section .bey-premium-price-card.is-selected {border-color:rgba(255,90,109,.65);}
+@keyframes bey-premium-orb-float {from{transform:translate(-15px,0) scale(1);}to{transform:translate(20px,16px) scale(1.16);}}
+@media(max-width:1000px){.premium-section .bey-premium-pricing{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:650px){.premium-section .bey-premium-pricing{grid-template-columns:1fr; gap:15px;}.premium-section .bey-premium-price-card,.premium-section .bey-premium-price-content{min-height:350px;}}
+@media(prefers-reduced-motion:reduce){.premium-section .bey-premium-orb{animation:none;}.premium-section .bey-premium-price-card{transition:none;}}

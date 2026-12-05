@@ -16,7 +16,10 @@ import social from './routes/social.js';
 import identity from './routes/identity.js';
 import seo from './routes/seo.js';
 import store from './routes/store.js';
+import notifications from './routes/notifications.js';
+import { startAdminReportScheduler } from './services/adminNotifications.js';
 import Category from './models/Category.js';
+import {recoverVideoJobs} from './services/videoProcessor.js';
 
 // Atlas SRV DNS kerak bo‘lsa .env orqali DNS resolver sozlanadi.
 if (process.env.DNS_SERVERS) dns.setServers(process.env.DNS_SERVERS.split(',').map(s => s.trim()));
@@ -48,6 +51,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/store', store);
+app.use('/api/admin/notifications', notifications);
 app.use('/api/premium', premium);
 app.use('/api/auth', auth);
 app.use('/api/movies', movies);
@@ -77,7 +81,8 @@ async function startServer() {
     await mongoose.connect(mongoUrl, { serverSelectionTimeoutMS: 15000 });
     console.log('MongoDB ulandi');
     await initializePages();
-    app.listen(port, () => console.log(`BEY MOVI API http://localhost:${port}`));
+    if(process.env.ENABLE_TRANSCODING!=='false') await recoverVideoJobs();
+    app.listen(port, () => { console.log(`BEY MOVI API http://localhost:${port}`); startAdminReportScheduler(); });
   } catch (error) {
     console.error('MongoDB ulanish xatosi:', error.message);
     process.exit(1);

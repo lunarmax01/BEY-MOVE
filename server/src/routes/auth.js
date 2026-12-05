@@ -6,6 +6,7 @@ import multer from 'multer';
 import path from 'node:path';
 import { mkdirSync, promises as fs } from 'node:fs';
 import User from '../models/User.js';
+import {publishAdminNotification} from '../services/adminNotifications.js';
 import AuthToken from '../models/AuthToken.js';
 import { sendEmail, mailReady } from '../services/email.js';
 import { createHash } from 'node:crypto';
@@ -71,6 +72,7 @@ router.post('/signup', limiter, async (req, res, next) => {
     try {
       await sendEmail({ to: email, subject: 'BEY MOVI — Email tasdiqlash', text: `Akkauntingizni tasdiqlang: ${process.env.CLIENT_URL || 'http://localhost:5173'}/verify-email?token=${token}\nHavola 60 daqiqa amal qiladi.` });
     } catch (sendError) { console.error('Email send failed:', sendError.message); return res.status(503).json({ error: 'Email yuborilmadi. Keyinroq tasdiqlash havolasini qayta so‘rang.' }); }
+    await publishAdminNotification({eventKey:`USER_REGISTERED:${user._id}`,type:'USER_REGISTERED',title:'Yangi foydalanuvchi',message:`${user.name} · ${user.publicId} ro‘yxatdan o‘tdi (email tasdiqlanishi kutilmoqda).`,target:'/admin?tool=users',metadata:{userId:String(user._id)}});
     return res.status(201).json({ message: 'Emailga tasdiqlash havolasi yuborildi. Tasdiqlagach tizimga kiring.', verificationRequired: true });
   } catch (error) { next(error); }
 });

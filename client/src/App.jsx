@@ -1,3 +1,5 @@
+import AdminNotifications from './AdminNotifications.jsx';
+import AdaptivePlayer from './AdaptivePlayer.jsx';
 import {MovieStore,PurchasedMovies,AdminStore} from './StoreUI.jsx';
 import { AdminManagement } from './AdminManagement.jsx';
 import { AdminOverview } from './AdminOverview.jsx';
@@ -8,15 +10,48 @@ import { HomeSlider, SliderManager } from './HomeSlider.jsx';
 import './Profile.css';
 import { PageManager, PageBlocks, MovieActions } from './AdminStudio.jsx';
 import React, { useEffect, useState, useRef, createContext, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { Routes, Route, Link, useNavigate, useParams, Navigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion'; import { Search, Menu, X, UserRound, LogOut, Play, Clapperboard, Copy, Plus, ArrowRight, ShieldCheck, Film, Star, LockKeyhole, Crown, Camera, Pencil, Bookmark, ShoppingBag } from 'lucide-react'; import axios from 'axios'; import toast from 'react-hot-toast';
 const api = axios.create({ baseURL: '/api', withCredentials: true }); const Auth = createContext(null); const Pages = createContext({ pages: [], refreshPages: () => { } }); const cats = [['kino', 'Kino'], ['serial', 'Serial'], ['anime', 'Anime'], ['multfilm', 'Multfilm'], ['kattalar', 'Kattalar (18+)']];
 const words = ['Eng sara kinolar', 'Unutilmas hikoyalar', 'Cheksiz kino olami'];
+
+function BeyModal({title,onClose,children}) {
+ const inner=useRef(null);
+ // Keep latest callback without re-running the focus/scroll effect on every keystroke.
+ const onCloseRef=useRef(onClose);
+ onCloseRef.current=onClose;
+ useEffect(()=>{
+  const previous=document.body.style.overflow;
+  const oldFocus=document.activeElement;
+  document.body.style.overflow='hidden';
+  const key=e=>{if(e.key==='Escape')onCloseRef.current?.();};
+  window.addEventListener('keydown',key);
+  inner.current?.focus();
+  return ()=>{
+   document.body.style.overflow=previous;
+   window.removeEventListener('keydown',key);
+   oldFocus?.focus?.();
+  };
+ },[]);
+ return createPortal(<motion.div className="bey-modal-backdrop" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onDoubleClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+   <motion.section role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={inner} className="bey-modal-panel" initial={{opacity:0,y:25,scale:.95}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0,y:15,scale:.96}} transition={{duration:.25}}>
+     <header className="bey-modal-title"><h2>{title}</h2><button type="button" onClick={onClose} aria-label="Oynani yopish"><X size={23}/></button></header>
+     <div className="bey-modal-body">{children}</div>
+   </motion.section>
+ </motion.div>,document.body);
+}
+function AdminToolWindow({title,icon,children,toolKey}) {
+ const location = useLocation();
+ const [open,setOpen]=useState(false);
+ useEffect(()=>{ if(toolKey && new URLSearchParams(location.search).get('tool')===toolKey)setOpen(true); },[location.search,toolKey]);
+ return <><button className="bey-tool-card" type="button" onClick={()=>setOpen(true)}><span className="bey-tool-icon">{icon}</span><strong>{title}</strong><small>Ochish →</small></button><AnimatePresence>{open&&<BeyModal title={title} onClose={()=>setOpen(false)}>{children}</BeyModal>}</AnimatePresence></>;
+}
 function ErrorMessage({ error }) { return error ? <div className="error">{error}</div> : null }
 function useAuth() { return useContext(Auth) }
-function Logo() { return <Link className="logo" to="/" aria-label="BEY MOVI bosh sahifa">{'BEY MOVI'.split('').map((c, i) => <motion.span key={i} animate={{ opacity: [1, .45, 1], y: [0, -3, 0] }} transition={{ duration: .45, delay: i * .08, repeat: Infinity, repeatDelay: 15 }}>{c === ' ' ? ' ' : c}</motion.span>)}</Link> }
-function Navbar() { const { user, logout } = useAuth(); const { pages } = useContext(Pages); const [menu, setMenu] = useState(false); const [search, setSearch] = useState(''); const navigate = useNavigate(); const location = useLocation(); useEffect(() => setMenu(false), [location.pathname]); const go = (slug) => navigate('/category/' + slug); return <header className="navbar"><div className="nav-inner"><Logo /><nav className={'nav-links ' + (menu ? 'open' : '')}><Link to="/">Bosh sahifa</Link>{(Array.isArray(pages) ? pages : []).filter(page => page?.navVisible && page?.published).map(page => <button key={page.slug} onClick={() => go(page.slug)}>{page.name}</button>)}{user && ['ADMIN', 'SUPER_ADMIN'].includes(user.role) && <Link className="admin-link" to="/admin"><Plus size={16} /> Boshqaruv</Link>}</nav><div className="nav-actions"><form className="search" onSubmit={e => { e.preventDefault(); navigate('/search?q=' + encodeURIComponent(search)) }}><Search size={17} /><input aria-label="Kino qidirish" placeholder="Qidirish..." value={search} onChange={e => setSearch(e.target.value)} /></form>{user ? <Link className="icon-button" aria-label="Profil" to="/profile"><UserRound size={21} /></Link> : <><Link className="signin-link" to="/signin">Kirish</Link><Link className="btn red tiny" to="/signup">Ro‘yxatdan o‘tish</Link></>}<button className="icon-button mobile-menu" aria-label="Menyu" onClick={() => setMenu(v => !v)}>{menu ? <X /> : <Menu />}</button></div></div></header> }
-function Intro() { const [shown, setShown] = useState(() => !sessionStorage.getItem('beyIntro') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches); useEffect(() => { if (!shown) return; const t = setTimeout(() => finish(), 10000); return () => clearTimeout(t) }, [shown]); function finish() { sessionStorage.setItem('beyIntro', '1'); setShown(false) } return <AnimatePresence>{shown && <motion.div className="intro" exit={{ opacity: 0 }} transition={{ duration: .6 }}><div className="intro-glow" /><motion.h1 initial={{ opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 3 }}>{'BEY MOVI'.split('').map((c, i) => <motion.span initial={{ opacity: 0, y: 25 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.5 + i * .32 }} key={i}>{c === ' ' ? ' ' : c}</motion.span>)}</motion.h1><motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 5 }}>Kino olamiga xush kelibsiz</motion.p><button className="skip" onClick={finish}>O‘tkazib yuborish →</button></motion.div>}</AnimatePresence> }
+function Logo() { return <Link className="logo" to="/" aria-label="BEY MOVI bosh sahifa"><img src="/logo.png" alt="" className="bey-custom-logo" onError={e=>{e.currentTarget.style.display='none'}}/>{'BEY MOVI'.split('').map((c, i) => <motion.span key={i} animate={{ opacity: [1, .45, 1], y: [0, -3, 0] }} transition={{ duration: .45, delay: i * .08, repeat: Infinity, repeatDelay: 15 }}>{c === ' ' ? ' ' : c}</motion.span>)}</Link> }
+function Navbar() { const { user, logout } = useAuth(); const { pages } = useContext(Pages); const [menu, setMenu] = useState(false); const [search, setSearch] = useState(''); const navigate = useNavigate(); const location = useLocation(); useEffect(() => setMenu(false), [location.pathname]); const go = (slug) => navigate('/category/' + slug); return <header className="navbar"><div className="nav-inner"><Logo /><nav className={'nav-links ' + (menu ? 'open' : '')}><Link to="/">Bosh sahifa</Link>{(Array.isArray(pages) ? pages : []).filter(page => page?.navVisible && page?.published).map(page => <button key={page.slug} onClick={() => go(page.slug)}>{page.name}</button>)}{user && ['ADMIN', 'SUPER_ADMIN'].includes(user.role) && <Link className="admin-link" to="/admin"><Plus size={16} /> Boshqaruv</Link>}</nav><div className="nav-actions"><form className="search" onSubmit={e => { e.preventDefault(); navigate('/search?q=' + encodeURIComponent(search)) }}><Search size={17} /><input aria-label="Kino qidirish" placeholder="Qidirish..." value={search} onChange={e => setSearch(e.target.value)} /></form>{user ? <>{['ADMIN','SUPER_ADMIN'].includes(user.role) && <AdminNotifications api={api} compact/>}<Link className="icon-button" aria-label="Profil" to="/profile"><UserRound size={21} /></Link></> : <><Link className="signin-link" to="/signin">Kirish</Link><Link className="btn red tiny" to="/signup">Ro‘yxatdan o‘tish</Link></>}<button className="icon-button mobile-menu" aria-label="Menyu" onClick={() => setMenu(v => !v)}>{menu ? <X /> : <Menu />}</button></div></div></header> }
+function Intro() { const [shown, setShown] = useState(() => !sessionStorage.getItem('beyIntro') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches); useEffect(() => { if (!shown) return; const t = setTimeout(() => finish(), 10000); return () => clearTimeout(t) }, [shown]); function finish() { sessionStorage.setItem('beyIntro', '1'); setShown(false) } return <AnimatePresence>{shown && <motion.div className="intro" exit={{ opacity: 0 }} transition={{ duration: .6 }}><div className="intro-glow" /><motion.img className="intro-logo-image" src="/logo.png" alt="BEY MOVI logo" initial={{opacity:0,scale:.65}} animate={{opacity:1,scale:1}} transition={{duration:1}} onError={e=>e.currentTarget.style.display="none"}/><motion.h1 initial={{ opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 3 }}>{'BEY MOVI'.split('').map((c, i) => <motion.span initial={{ opacity: 0, y: 25 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.5 + i * .32 }} key={i}>{c === ' ' ? ' ' : c}</motion.span>)}</motion.h1><motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 5 }}>Kino olamiga xush kelibsiz</motion.p><button className="skip" onClick={finish}>O‘tkazib yuborish →</button></motion.div>}</AnimatePresence> }
 function Hero() { const { user } = useAuth(); const navigate = useNavigate(); return <section className="hero"><div className="hero-decor"><div className="hero-ring" /><Clapperboard size={180} strokeWidth={.5} /></div><div className="hero-copy"><span className="eyebrow"><span className="dot" /> BEY MOVI ORIGINAL</span><h1>Kino olami <span className="red-text">yangi darajada.</span></h1><p>Sevimli kinolar, seriallar, animelar va multfilmlar — barchasi bir joyda. Sifatli tomosha, yangi taassurotlar.</p><div className="hero-buttons"><Link className="btn red" to='/category/kino'><Play size={18} fill="currentColor" /> Kinolarni ko‘rish</Link><Link className="btn outline" to='/category/anime'>Batafsil <ArrowRight size={18} /></Link></div><div className="hero-metrics"><span><strong>4K</strong> Yuqori sifat</span><span><strong>24/7</strong> Kino olami</span><span><strong>BEY</strong> Original dizayn</span></div></div></section> }
 function MovieCard({ movie }) { return <Link className="movie-card" to={'/movie/' + movie.slug}><div className="poster">{movie.poster ? <img src={movie.poster} loading="lazy" alt={movie.title} /> : <div className="poster-empty"><Film size={40} /><span>BEY MOVI</span></div>}{(movie.accessType==='PURCHASE'||movie.premium) && <span className="premium-chip">{movie.accessType==='PURCHASE'?'SOTUVDA':'PREMIUM'}</span>}<div className="poster-overlay"><Play size={27} fill="white" /></div></div><h3>{movie.title}</h3><p>{movie.year || '—'} · {movie.genre || 'Kino'} {movie.ageRestricted ? '· 18+' : ''}</p></Link> }
 function MovieGrid({ movies, title, empty = 'Bu bo‘limga hali kino qo‘shilmagan.' }) { const { user } = useAuth(); const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(user?.role); return <section className="section"><div className="section-heading"><div><span className="section-kicker">BEY MOVI TO‘PLAMI</span><h2>{title}</h2></div></div>{movies?.length ? <div className="movie-grid">{movies.map(m => <div className="movie-grid-entry" key={m._id}><MovieCard movie={m} />{isAdmin && <MovieActions api={api} movie={m} reload={() => window.location.reload()} />}</div>)}</div> : <div className="empty"><Film size={35} /><h3>Hozircha kontent yo‘q</h3><p>{empty}</p></div>}</section> }
@@ -38,6 +73,59 @@ function Home() {
   </>;
 }
 function Field({ label, ...props }) { return <label className="field"><span>{label}</span><input {...props} /></label> }
+// Narxlar DB/API uchun oddiy integer, ekranda esa 10.000 shaklida ko‘rinadi.
+const moneyGroups = ['', 'ming', 'million', 'milliard'];
+const moneyOnes = ['', 'bir', 'ikki', 'uch', 'to‘rt', 'besh', 'olti', 'yetti', 'sakkiz', 'to‘qqiz'];
+const moneyTens = ['', 'o‘n', 'yigirma', 'o‘ttiz', 'qirq', 'ellik', 'oltmish', 'yetmish', 'sakson', 'to‘qson'];
+function moneyTriplet(number) {
+    const result = [];
+    const hundreds = Math.floor(number / 100);
+    const tens = Math.floor((number % 100) / 10);
+    const ones = number % 10;
+    if (hundreds) result.push(moneyOnes[hundreds], 'yuz');
+    if (tens) result.push(moneyTens[tens]);
+    if (ones) result.push(moneyOnes[ones]);
+    return result.join(' ');
+}
+function moneyInUzbek(amount) {
+    const value = Number(amount);
+    if (!Number.isSafeInteger(value) || value < 0) return '';
+    if (value === 0) return 'nol so‘m (bepul)';
+    const groups = [];
+    let n = value;
+    let i = 0;
+    while (n > 0 && i < moneyGroups.length) {
+        const chunk = n % 1000;
+        if (chunk) groups.unshift([moneyTriplet(chunk), moneyGroups[i]].filter(Boolean).join(' '));
+        n = Math.floor(n / 1000);
+        i++;
+    }
+    return `${groups.join(' ')} so‘m`;
+}
+function MoneyInput({ label, value, onChange, min = 0, max = 1000000000, required = false }) {
+    const raw = String(value ?? '').replace(/\D/g, '');
+    const formatted = raw.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return <label className="field bey-money-field">
+        <span>{label}</span>
+        <span style={{display:'flex',alignItems:'center',gap:8,position:'relative'}}>
+            <input
+                type="text" inputMode="numeric" pattern="[0-9.]*" autoComplete="off"
+                required={required} value={formatted} placeholder="0"
+                aria-label={label}
+                style={{width:'100%',minWidth:0,paddingRight:62,fontVariantNumeric:'tabular-nums'}}
+                onChange={e => {
+                    let digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+                    if (digits && Number(digits) > max) digits = String(max);
+                    onChange(digits);
+                }}
+                onBlur={() => { if (raw && Number(raw) < min) onChange(String(min)); }}
+            />
+            <span aria-hidden="true" style={{position:'absolute',right:13,pointerEvents:'none',color:'#a1a1aa',fontSize:13}}>so‘m</span>
+        </span>
+        <small aria-live="polite" style={{color:'#aab9af',fontSize:12,lineHeight:1.5,marginTop:5}}>{raw === '' ? 'Narxni kiriting' : moneyInUzbek(Number(raw))}</small>
+    </label>;
+}
+
 function AuthPage({ mode }) {
   const nav = useNavigate(), loc = useLocation(), { setUser } = useAuth();
   const [form, setForm] = useState({ name: '', email: '', phone: '', identifier: '', password: '', confirmPassword: '', rememberMe: false });
@@ -205,20 +293,30 @@ function CategoryPage() {
 
 function SearchPage() { const q = new URLSearchParams(useLocation().search).get('q') || ''; const [movies, setMovies] = useState([]); useEffect(() => { api.get('/movies', { params: { search: q } }).then(r => setMovies(Array.isArray(r.data?.movies) ? r.data.movies : [])).catch(() => { }) }, [q]); return <main className="content-page"><MovieGrid title={'Qidiruv: ' + q} movies={movies} empty="Qidiruv bo‘yicha hech narsa topilmadi." /></main> }
 function MovieDetails() {
-    const { user } = useAuth(); const navigate = useNavigate(); const { slug } = useParams(); const [movie, setMovie] = useState(null), [src, setSrc] = useState(''), [error, setError] = useState(''); useEffect(() => { setMovie(null); setSrc(''); api.get('/movies/' + slug).then(r => setMovie(r.data.movie)).catch(() => setError('Kino topilmadi')) }, [slug]); async function play() { if (!user) { toast('Tomosha qilish uchun tizimga kiring'); navigate('/signin', { state: { from: '/movie/' + slug } }); return; } try { const r = await api.post('/movies/' + movie._id + '/playback-session'); setSrc(r.data.streamUrl) } catch (e) { toast.error(e.response?.data?.error || 'Video ochilmadi') } } useEffect(() => { if (!movie) return; document.title = `${movie.title}${movie.year ? ` (${movie.year})` : ''} — BEY MOVI`; return () => { document.title = 'BEY MOVI — Kino olamiga xush kelibsiz'; }; }, [movie]); if (error) return <main className="content-page"><div className="empty">{error}</div></main>; if (!movie) return <main className="content-page"><div className="page-spinner">Yuklanmoqda...</div></main>; return <main className="content-page"><div className="detail-hero" style={movie.banner ? { backgroundImage: `linear-gradient(90deg,#080808,rgba(8,8,8,.55)),url(${movie.banner})` } : {}}><span className="section-kicker">BEY MOVI TAQDIM ETADI</span><h1>{movie.title}</h1><p>{movie.year} · {movie.genre} {movie.premium ? '· Premium' : ''}</p><p className="detail-description">{movie.description}</p>{movie.category !== 'serial' && <button className="btn red" onClick={play}><Play size={18} /> Tomosha qilish</button>}</div>{movie.category === 'serial' && <SeriesPlayer api={api} movie={movie} userId={user?.publicId} />}{src && <div className="player-area"><video
-        src={src}
-        controls
-        autoPlay
-        playsInline
-        controlsList="nodownload noremoteplayback"
-        disablePictureInPicture
-        disableRemotePlayback
-        onContextMenu={(event) => event.preventDefault()}
-        onError={() => toast.error('Video oqimida xatolik')}
-    /></div>}<MovieStore api={api} movie={movie} user={user} /><MovieCommunity api={api} movie={movie} user={user} /></main>
+    const { user } = useAuth(); const navigate = useNavigate(); const { slug } = useParams(); const [movie, setMovie] = useState(null), [src, setSrc] = useState(''), [hlsSrc,setHlsSrc]=useState(''), [error, setError] = useState(''); useEffect(() => { setMovie(null); setSrc('');setHlsSrc(''); api.get('/movies/' + slug).then(r => setMovie(r.data.movie)).catch(() => setError('Kino topilmadi')) }, [slug]); async function play() { if (!user) { toast('Tomosha qilish uchun tizimga kiring'); navigate('/signin', { state: { from: '/movie/' + slug } }); return; } try { const r = await api.post('/movies/' + movie._id + '/playback-session'); setSrc(r.data.streamUrl);setHlsSrc(r.data.hlsUrl||'') } catch (e) { toast.error(e.response?.data?.error || 'Video ochilmadi') } } useEffect(() => { if (!movie) return; document.title = `${movie.title}${movie.year ? ` (${movie.year})` : ''} — BEY MOVI`; return () => { document.title = 'BEY MOVI — Kino olamiga xush kelibsiz'; }; }, [movie]); if (error) return <main className="content-page"><div className="empty">{error}</div></main>; if (!movie) return <main className="content-page"><div className="page-spinner">Yuklanmoqda...</div></main>; return <main className="content-page"><div className="detail-hero" style={movie.banner ? { backgroundImage: `linear-gradient(90deg,#080808,rgba(8,8,8,.55)),url(${movie.banner})` } : {}}><span className="section-kicker">BEY MOVI TAQDIM ETADI</span><h1>{movie.title}</h1><p>{movie.year} · {movie.genre} {movie.premium ? '· Premium' : ''}</p><p className="detail-description">{movie.description}</p>{movie.category !== 'serial' && <button className="btn red" onClick={play}><Play size={18} /> Tomosha qilish</button>}</div>{movie.category === 'serial' && <SeriesPlayer api={api} movie={movie} userId={user?.publicId} />}{src && <div className="player-area"><AdaptivePlayer src={src} hlsSrc={hlsSrc}/>
+    </div>}<MovieStore api={api} movie={movie} user={user} /><MovieCommunity api={api} movie={movie} user={user} /></main>
 }
-function PremiumCheckout() { const [settings, setSettings] = useState(null), [plan, setPlan] = useState('month'), [receipt, setReceipt] = useState(null), [sending, setSending] = useState(false), [orders, setOrders] = useState([]); const [error, setError] = useState(''); const load = () => api.get('/premium/my-orders').then(r => setOrders(Array.isArray(r.data?.orders) ? r.data.orders : [])).catch(() => { }); useEffect(() => { api.get('/premium/settings').then(r => setSettings(r.data.settings)).catch(() => setError('To‘lov sozlamalarini yuklab bo‘lmadi')); load() }, []); const selected = settings?.plans?.find(p => p.code === plan); async function submit(e) { e.preventDefault(); if (!receipt) { setError('To‘lov chekini tanlang'); return } setError(''); setSending(true); try { const fd = new FormData(); fd.set('plan', plan); fd.set('receipt', receipt); const r = await api.post('/premium/orders', fd); toast.success(r.data.message); setReceipt(null); e.target.reset(); load() } catch (e) { setError(e.response?.data?.error || 'Chek yuborilmadi') } finally { setSending(false) } } return <section className="section premium-section" id="premium"><span className="section-kicker">BEY MOVI PREMIUM</span><h2>Premium olamiga kiring</h2><p className="muted">Tarifni tanlang, kartaga pul o‘tkazing va chekingizni yuboring. Premium faqat admin bankdagi tushumni tekshirgach yoqiladi.</p>{!settings ? <p>Tariflar yuklanmoqda...</p> : <><div className="plans">{(Array.isArray(settings.plans) ? settings.plans : []).map(p => <button type="button" className={'plan plan-choice ' + (plan === p.code ? 'selected' : '')} onClick={() => setPlan(p.code)} key={p.code}><ShieldCheck size={27} /><h3>{p.label}</h3><strong>{p.price > 0 ? p.price.toLocaleString('uz-UZ') + ' so‘m' : 'Belgilanmagan'}</strong><p>{plan === p.code ? 'Tanlangan tarif' : 'Tanlash uchun bosing'}</p></button>)}</div><motion.div layout className="pay-panel panel" initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}><h2>To‘lov ma’lumotlari</h2><button type="button" className="btn red" onClick={async()=>{try{const r=await api.post('/store/checkout',{kind:'PREMIUM',planCode:plan});window.location.assign(r.data.paymentUrl)}catch(e){toast.error(e.response?.data?.error||'CLICK hali sozlanmagan')}}}>CLICK bilan Premium olish</button>{settings.cardNumber && settings.holder ? <><div className="payment-card"><span>{settings.bank}</span><strong>{settings.cardNumber.replace(/(\d{4})(?=\d)/g, '$1 ')}</strong><p>{settings.holder}</p><button className="btn outline tiny" onClick={() => navigator.clipboard.writeText(settings.cardNumber).then(() => toast.success('Karta raqami nusxalandi!')).catch(() => toast.error('Nusxalab bo‘lmadi'))}><Copy size={16} /> Raqamni nusxalash</button></div><div className="payment-instructions"><strong>To‘lanadigan summa: {selected?.price?.toLocaleString('uz-UZ')} so‘m</strong><p>Bank ilovasi orqali ko‘rsatilgan kartaga pul o‘tkazing. To‘lov chekini rasm yoki PDF shaklida saqlab, quyida yuklang.</p></div><form onSubmit={submit}><label className="field"><span>To‘lov cheki (JPG, PNG, WEBP, PDF — 5 MB gacha)</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required onChange={e => setReceipt(e.target.files?.[0] || null)} /></label><ErrorMessage error={error} /><button className="btn red" disabled={sending || !selected?.price || !receipt}>{sending ? 'Yuborilmoqda...' : 'Chekni adminga yuborish'} <ArrowRight size={18} /></button></form></> : <p className="muted">Admin hali karta ma’lumotlarini sozlamagan. To‘lov vaqtincha mavjud emas.</p>}</motion.div></>}{orders.length > 0 && <div className="panel order-history"><h2>Mening to‘lov so‘rovlarim</h2>{orders.map(o => <div className="profile-row" key={o._id}><span>{o.plan.label} · {o.plan.price.toLocaleString('uz-UZ')} so‘m</span><strong>{o.status === 'APPROVED' ? 'Tasdiqlangan' : o.status === 'REJECTED' ? 'Rad etilgan' : 'Tekshirilmoqda'}</strong></div>)}</div>}</section> }
-function AdminPayments() { const [settings, setSettings] = useState(null), [orders, setOrders] = useState([]), [busy, setBusy] = useState(false); const [error, setError] = useState(''); const load = () => { api.get('/premium/admin/settings').then(r => setSettings(r.data.settings)).catch(() => { }); api.get('/premium/admin/orders').then(r => setOrders(Array.isArray(r.data?.orders) ? r.data.orders : [])).catch(() => { }) }; useEffect(load, []); const upd = (key, value) => setSettings(x => ({ ...x, [key]: value })); async function save(e) { e.preventDefault(); setBusy(true); setError(''); try { await api.put('/premium/admin/settings', { ...settings, plans: (Array.isArray(settings.plans) ? settings.plans : []).map(p => ({ ...p, price: Number(p.price) })) }); toast.success('Karta va tariflar saqlandi'); load() } catch (e) { setError(e.response?.data?.error || 'Saqlashda xatolik') } finally { setBusy(false) } } async function review(o, decision) { if (!window.confirm(`So‘rovni ${decision === 'APPROVED' ? 'tasdiqlaysizmi? Bank tushumini tekshirdingizmi?' : 'rad etasizmi?'}`)) return; try { await api.post(`/premium/admin/orders/${o._id}/review`, { decision }); toast.success('So‘rov yangilandi'); load() } catch (e) { toast.error(e.response?.data?.error || 'Xatolik') } } async function openReceipt(id) { try { const r = await api.get(`/premium/admin/orders/${id}/receipt`, { responseType: 'blob' }); const u = URL.createObjectURL(r.data); window.open(u, '_blank', 'noopener,noreferrer'); setTimeout(() => URL.revokeObjectURL(u), 60000) } catch { toast.error('Chek ochilmadi') } } return <section className="admin-payments" id="admin-payments"><h2>Premium va to‘lov sozlamalari</h2>{settings ? <form className="panel" onSubmit={save}><h3>Bank kartangiz</h3><label className="field"><span>Karta turi</span><select value={settings.bank} onChange={e => upd('bank', e.target.value)}><option>UZCARD</option><option>HUMO</option></select></label><Field label="Karta raqami (16 raqam)" value={settings.cardNumber} onChange={e => upd('cardNumber', e.target.value)} required /><Field label="Karta egasining ismi" value={settings.holder} onChange={e => upd('holder', e.target.value)} required /><h3>Premium tariflar (so‘m)</h3><div className="price-grid">{(Array.isArray(settings.plans) ? settings.plans : []).map((p, i) => <Field key={p.code} label={p.label} type="number" min="0" required value={p.price} onChange={e => upd('plans', (Array.isArray(settings.plans) ? settings.plans : []).map((x, j) => j === i ? { ...x, price: e.target.value } : x))} />)}</div><ErrorMessage error={error} /><button className="btn red" disabled={busy}>{busy ? 'Saqlanmoqda...' : 'Karta va narxlarni saqlash'}</button></form> : <p>Sozlamalar yuklanmoqda...</p>}<div className="panel"><h3>To‘lov so‘rovlari</h3>{orders.length === 0 ? <p className="muted">Hali to‘lov so‘rovi yo‘q.</p> : orders.map(o => <div className="payment-order" key={o._id}><div><strong>{o.user?.name || o.publicId}</strong><p>{o.publicId} · {o.plan.label} · {o.plan.price.toLocaleString('uz-UZ')} so‘m</p><span className={'status ' + o.status.toLowerCase()}>{o.status === 'PENDING' ? 'Tekshirilmoqda' : o.status === 'APPROVED' ? 'Tasdiqlangan' : 'Rad etilgan'}</span></div><div className="order-actions"><button className="btn outline tiny" onClick={() => openReceipt(o._id)}>Chekni ochish</button>{o.status === 'PENDING' && <><button className="btn red tiny" onClick={() => review(o, 'APPROVED')}>Tasdiqlash</button><button className="btn outline tiny" onClick={() => review(o, 'REJECTED')}>Rad etish</button></>}</div></div>)}</div></section> }
+function PremiumCheckout() { const [checkoutOpen,setCheckoutOpen]=useState(false); const [settings, setSettings] = useState(null), [plan, setPlan] = useState('month'), [receipt, setReceipt] = useState(null), [sending, setSending] = useState(false), [orders, setOrders] = useState([]); const [error, setError] = useState(''); const load = () => api.get('/premium/my-orders').then(r => setOrders(Array.isArray(r.data?.orders) ? r.data.orders : [])).catch(() => { }); useEffect(() => { api.get('/premium/settings').then(r => setSettings(r.data.settings)).catch(() => setError('To‘lov sozlamalarini yuklab bo‘lmadi')); load() }, []); const selected = settings?.plans?.find(p => p.code === plan); async function submit(e) { e.preventDefault(); if (!receipt) { setError('To‘lov chekini tanlang'); return } setError(''); setSending(true); try { const fd = new FormData(); fd.set('plan', plan); fd.set('receipt', receipt); const r = await api.post('/premium/orders', fd); toast.success(r.data.message); setReceipt(null); e.target.reset(); load() } catch (e) { setError(e.response?.data?.error || 'Chek yuborilmadi') } finally { setSending(false) } } return <section className="section premium-section" id="premium"><span className="section-kicker">BEY MOVI PREMIUM</span><h2>Premium olamiga kiring</h2><p className="muted">Tarifni tanlang, kartaga pul o‘tkazing va chekingizni yuboring. Premium faqat admin bankdagi tushumni tekshirgach yoqiladi.</p>{!settings ? <p>Tariflar yuklanmoqda...</p> : <><div className="bey-premium-pricing" aria-label="Premium tariflar">{(Array.isArray(settings.plans) ? settings.plans : []).map((p, index) => <button
+  type="button"
+  className={'bey-premium-price-card' + (plan === p.code ? ' is-selected' : '')}
+  onClick={() => {setPlan(p.code);setError('');setCheckoutOpen(true)}}
+  key={p.code}
+  aria-label={`${p.label} — ${Number(p.price)>0 ? Number(p.price).toLocaleString('uz-UZ')+' so‘m' : 'Narx belgilanmagan'}`}
+>
+  <span className="bey-premium-orb" aria-hidden="true"/>
+  <span className="bey-premium-price-content">
+    <span className="bey-premium-plan-name">{p.label}</span>
+    <span className="bey-premium-price">{Number(p.price) > 0 ? Number(p.price).toLocaleString('uz-UZ') : '—'} <small>so‘m</small></span>
+    <span className="bey-premium-divider">Imtiyozlar</span>
+    <span className="bey-premium-benefits">
+      <span><ShieldCheck size={16}/> Premium kontentdan foydalanish</span>
+      <span><ShieldCheck size={16}/> Tarif muddati davomida kirish</span>
+      <span><ShieldCheck size={16}/> Profil orqali obunani boshqarish</span>
+    </span>
+    <span className="bey-premium-price-action">{Number(p.price) > 0 ? 'Tarifni tanlash' : 'Batafsil'} <ArrowRight size={17}/></span>
+  </span>
+</button>)}</div>{checkoutOpen && <BeyModal title="Premium to‘lov" onClose={()=>setCheckoutOpen(false)}><motion.div layout className="pay-panel panel" initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}><h2>To‘lov ma’lumotlari</h2><button type="button" className="btn red" onClick={async()=>{try{const r=await api.post('/store/checkout',{kind:'PREMIUM',planCode:plan});window.location.assign(r.data.paymentUrl)}catch(e){toast.error(e.response?.data?.error||'CLICK hali sozlanmagan')}}}>CLICK bilan Premium olish</button>{settings.cardNumber && settings.holder ? <><div className="payment-card"><span>{settings.bank}</span><strong>{settings.cardNumber.replace(/(\d{4})(?=\d)/g, '$1 ')}</strong><p>{settings.holder}</p><button className="btn outline tiny" onClick={() => navigator.clipboard.writeText(settings.cardNumber).then(() => toast.success('Karta raqami nusxalandi!')).catch(() => toast.error('Nusxalab bo‘lmadi'))}><Copy size={16} /> Raqamni nusxalash</button></div><div className="payment-instructions"><strong>To‘lanadigan summa: {selected?.price?.toLocaleString('uz-UZ')} so‘m</strong><p>Bank ilovasi orqali ko‘rsatilgan kartaga pul o‘tkazing. To‘lov chekini rasm yoki PDF shaklida saqlab, quyida yuklang.</p></div><form onSubmit={submit}><label className="field"><span>To‘lov cheki (JPG, PNG, WEBP, PDF — 5 MB gacha)</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required onChange={e => setReceipt(e.target.files?.[0] || null)} /></label><ErrorMessage error={error} /><button className="btn red" disabled={sending || !selected?.price || !receipt}>{sending ? 'Yuborilmoqda...' : 'Chekni adminga yuborish'} <ArrowRight size={18} /></button></form></> : <p className="muted">Admin hali karta ma’lumotlarini sozlamagan. To‘lov vaqtincha mavjud emas.</p>}</motion.div></BeyModal>}</>}{orders.length > 0 && <div className="panel order-history"><h2>Mening to‘lov so‘rovlarim</h2>{orders.map(o => <div className="profile-row" key={o._id}><span>{o.plan.label} · {o.plan.price.toLocaleString('uz-UZ')} so‘m</span><strong>{o.status === 'APPROVED' ? 'Tasdiqlangan' : o.status === 'REJECTED' ? 'Rad etilgan' : 'Tekshirilmoqda'}</strong></div>)}</div>}</section> }
+function AdminPayments() { const location = useLocation(); const [settings, setSettings] = useState(null), [orders, setOrders] = useState([]), [busy, setBusy] = useState(false); const [error, setError] = useState(''); const load = () => { api.get('/premium/admin/settings').then(r => setSettings(r.data.settings)).catch(() => { }); api.get('/premium/admin/orders').then(r => setOrders(Array.isArray(r.data?.orders) ? r.data.orders : [])).catch(() => { }) }; useEffect(load, []); useEffect(()=>{const id=new URLSearchParams(location.search).get('order');if(!id||!orders.some(o=>o._id===id))return;const timer=setTimeout(()=>document.getElementById('premium-order-'+id)?.scrollIntoView({behavior:'smooth',block:'center'}),280);return()=>clearTimeout(timer);},[location.search,orders]); const upd = (key, value) => setSettings(x => ({ ...x, [key]: value })); async function save(e) { e.preventDefault(); setBusy(true); setError(''); try { await api.put('/premium/admin/settings', { ...settings, plans: (Array.isArray(settings.plans) ? settings.plans : []).map(p => ({ ...p, price: Number(p.price) })) }); toast.success('Karta va tariflar saqlandi'); load() } catch (e) { setError(e.response?.data?.error || 'Saqlashda xatolik') } finally { setBusy(false) } } async function review(o, decision) { if (!window.confirm(`So‘rovni ${decision === 'APPROVED' ? 'tasdiqlaysizmi? Bank tushumini tekshirdingizmi?' : 'rad etasizmi?'}`)) return; try { await api.post(`/premium/admin/orders/${o._id}/review`, { decision }); toast.success('So‘rov yangilandi'); load() } catch (e) { toast.error(e.response?.data?.error || 'Xatolik') } } async function openReceipt(id) { try { const r = await api.get(`/premium/admin/orders/${id}/receipt`, { responseType: 'blob' }); const u = URL.createObjectURL(r.data); window.open(u, '_blank', 'noopener,noreferrer'); setTimeout(() => URL.revokeObjectURL(u), 60000) } catch { toast.error('Chek ochilmadi') } } return <section className="admin-payments" id="admin-payments"><h2>Premium va to‘lov sozlamalari</h2>{settings ? <form className="panel" onSubmit={save}><h3>Bank kartangiz</h3><label className="field"><span>Karta turi</span><select value={settings.bank} onChange={e => upd('bank', e.target.value)}><option>UZCARD</option><option>HUMO</option></select></label><Field label="Karta raqami (16 raqam)" value={settings.cardNumber} onChange={e => upd('cardNumber', e.target.value)} required /><Field label="Karta egasining ismi" value={settings.holder} onChange={e => upd('holder', e.target.value)} required /><h3>Premium tariflar (so‘m)</h3><div className="price-grid">{(Array.isArray(settings.plans) ? settings.plans : []).map((p, i) => <MoneyInput key={p.code} label={p.label} min={0} required value={p.price} onChange={v => upd('plans', (Array.isArray(settings.plans) ? settings.plans : []).map((x, j) => j === i ? { ...x, price: v } : x))} />)}</div><ErrorMessage error={error} /><button className="btn red" disabled={busy}>{busy ? 'Saqlanmoqda...' : 'Karta va narxlarni saqlash'}</button></form> : <p>Sozlamalar yuklanmoqda...</p>}<div className="panel"><h3>To‘lov so‘rovlari</h3>{orders.length === 0 ? <p className="muted">Hali to‘lov so‘rovi yo‘q.</p> : orders.map(o => <div className="payment-order" id={`premium-order-${o._id}`} style={new URLSearchParams(window.location.search).get('order')===o._id ? {outline:'2px solid #ef233c',borderRadius:12,padding:12} : undefined} key={o._id}><div><strong>{o.user?.name || o.publicId}</strong><p>{o.publicId} · {o.plan.label} · {o.plan.price.toLocaleString('uz-UZ')} so‘m</p><span className={'status ' + o.status.toLowerCase()}>{o.status === 'PENDING' ? 'Tekshirilmoqda' : o.status === 'APPROVED' ? 'Tasdiqlangan' : 'Rad etilgan'}</span></div><div className="order-actions"><button className="btn outline tiny" onClick={() => openReceipt(o._id)}>Chekni ochish</button>{o.status === 'PENDING' && <><button className="btn red tiny" onClick={() => review(o, 'APPROVED')}>Tasdiqlash</button><button className="btn outline tiny" onClick={() => review(o, 'REJECTED')}>Rad etish</button></>}</div></div>)}</div></section> }
 function Profile() {
     const { user, setUser, logout } = useAuth();
     const [editing, setEditing] = useState(false);
@@ -297,6 +395,7 @@ function Profile() {
                 <p className="muted profile-avatar-hint">{avatarBusy ? 'Rasm yuklanmoqda...' : 'Profil rasmini istalgan vaqtda almashtirishingiz mumkin'}</p>
             </div>
         </div>
+        {['ADMIN','SUPER_ADMIN'].includes(user.role) && <div className="admin-profile-notifications"><strong>Admin xabarlari va soatlik hisobotlar</strong><AdminNotifications api={api}/></div>}
         <div className="profile-grid">
             <div className="panel">
                 <h2>Shaxsiy ma’lumotlar</h2>
@@ -341,6 +440,7 @@ function Admin() {
     const [poster, setPoster] = useState(null);
     const [banner, setBanner] = useState(null);
     const [video, setVideo] = useState(null);
+    const [downloadPrices,setDownloadPrices]=useState({});
     const [preview, setPreview] = useState('');
     const [progress, setProgress] = useState(0);
     const [sending, setSending] = useState(false);
@@ -363,6 +463,7 @@ function Admin() {
         setError(''); setSending(true); setProgress(0);
         const data = new FormData();
         for (const [key, value] of Object.entries(form)) data.append(key, String(value));
+        data.append('downloadPrices',JSON.stringify(Object.fromEntries(Object.entries(downloadPrices).map(([key,value])=>[key,Number(value||0)]))));
         data.append('poster', poster);
         if (banner) data.append('banner', banner);
         if (video) data.append('video', video);
@@ -373,7 +474,7 @@ function Admin() {
             setProgress(100);
             toast.success('Kino va fayllar qoralamaga saqlandi');
             setForm({ title: '', category: 'kino', description: '', genre: '', year: '', premium: false, featured: false, accessType: 'FREE', purchasePrice: '' });
-            setPoster(null); setBanner(null); setVideo(null);
+            setPoster(null); setBanner(null); setVideo(null);setDownloadPrices({});
             e.target.reset(); reload();
         } catch (err) { setError(err.response?.data?.error || 'Yuklashda xatolik. Serverni tekshiring.'); }
         finally { setSending(false); }
@@ -384,8 +485,9 @@ function Admin() {
     }
     return <main className="content-page">
         <div className="page-banner"><span className="section-kicker">ADMIN PANEL</span><h1>Boshqaruv markazi</h1><p>Kinolar va premium tizimi</p></div>
+        <div className="admin-profile-notifications"><strong>Admin bildirishnomalari</strong><AdminNotifications api={api}/></div>
         <AdminOverview api={api} />
-        <div className="admin-columns">
+        <AdminToolWindow title="Kino qo‘shish va boshqarish" toolKey="movies" icon={<Clapperboard size={28}/> }><div className="admin-columns">
             <motion.form className="panel movie-upload-form" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} onSubmit={add}>
                 <h2>Yangi kino qo‘shish</h2><p className="muted">Poster, banner va MP4 videoni kompyuterdan yuklang.</p>
                 <Field label="Kino nomi" required minLength={2} maxLength={150} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
@@ -397,13 +499,21 @@ function Admin() {
                     <label className="upload-target"><span>Banner (ixtiyoriy)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setBanner(e.target.files?.[0] || null)} /><Film size={30} /><small>{banner?.name || 'Rasm tanlash · 10 MB'}</small></label>
                 </div>
                 <label className="upload-target upload-video"><span>{form.category === 'serial' ? 'Boshlang‘ich video (ixtiyoriy) — qismlar quyida qo‘shiladi' : 'Kino videosi (majburiy)'}</span><input type="file" accept="video/mp4,.mp4" required={form.category !== 'serial'} onChange={e => setVideo(e.target.files?.[0] || null)} /><Play size={28} /><small>{video ? `${video.name} — ${(video.size / 1024 / 1024).toFixed(1)} MB` : 'MP4 fayl tanlash'}</small></label>
-                <label className="field"><span>Kino sotuv turi</span><select value={form.accessType} onChange={e => setForm({...form,accessType:e.target.value,premium:e.target.value==='PREMIUM'})}><option value="FREE">Bepul kino</option><option value="PREMIUM">Premium kino</option><option value="PURCHASE">Alohida sotiladigan kino</option></select></label>{form.accessType==='PURCHASE'&&<Field label="Kinoni tomosha qilish narxi (so‘m)" type="number" min="1" required value={form.purchasePrice} onChange={e=>setForm({...form,purchasePrice:e.target.value})}/>}<div className="upload-two"><label className="check"><input type="checkbox" checked={form.featured} onChange={e => setForm({ ...form, featured: e.target.checked })} /> Tavsiya etilgan</label></div>
+                <label className="field"><span>Kino sotuv turi</span><select value={form.accessType} onChange={e => setForm({...form,accessType:e.target.value,premium:e.target.value==='PREMIUM'})}><option value="FREE">Bepul kino</option><option value="PREMIUM">Premium kino</option><option value="PURCHASE">Alohida sotiladigan kino</option></select></label>{form.accessType==='PURCHASE'&&<MoneyInput label="Kinoni tomosha qilish narxi" min={1} required value={form.purchasePrice} onChange={v=>setForm({...form,purchasePrice:v})}/>}<div className="upload-two"><label className="check"><input type="checkbox" checked={form.featured} onChange={e => setForm({ ...form, featured: e.target.checked })} /> Tavsiya etilgan</label></div>
+                {form.category!=='serial'&&<div className="panel"><h3>Avtomatik video sifatlari va narxlari</h3><p className="muted">Bitta yuqori sifatli MP4 yuklang. FFmpeg manbadan oshmagan sifatlarni o‘zi tayyorlaydi. Har bir yuklab olish sifatiga narx belgilang (0 so‘m — bepul). Videoni ko‘rish narxi bundan alohida.</p><div className="price-grid">{['144p','240p','360p','480p','720p','1080p','4K'].map(q=><MoneyInput key={q} label={`${q} — yuklab olish`} value={downloadPrices[q]??''} onChange={v=>setDownloadPrices(s=>({...s,[q]:v}))} />)}</div></div>}
                 {sending && <div className="upload-progress" aria-label="Yuklanish"><div style={{ width: `${progress}%` }} /><span>{progress}%</span></div>}
                 <ErrorMessage error={error} />
                 <button className="btn red wide" disabled={sending}><Plus size={18} />{sending ? 'Yuklanmoqda...' : 'Kino va fayllarni saqlash'}</button>
             </motion.form>
             <div className="panel"><h2>Kino boshqaruvi</h2>{movies.length === 0 ? <p className="muted">Hali kino yo‘q.</p> : (Array.isArray(movies) ? movies : []).map(movie => <div className="admin-movie" key={movie._id}><div><strong>{movie.title}</strong><p>{movie.published ? 'Nashr qilingan' : 'Qoralama'} · {movie.category}</p></div><MovieActions api={api} movie={movie} reload={reload} /></div>)}</div>
-        </div><SeriesAdmin api={api} /><SliderManager api={api} /><PageManager api={api} onChanged={refreshPages} /><AdminPayments /><AdminStore api={api} movies={movies}/><AdminManagement api={api} currentUser={user} /><AdminSecurity api={api} currentUser={user} />
+        </div></AdminToolWindow>
+        <AdminToolWindow title="Serial va epizodlar" toolKey="series" icon={<Film size={28}/> }><SeriesAdmin api={api}/></AdminToolWindow>
+        <AdminToolWindow title="Slider va animatsiya" toolKey="slider" icon={<Clapperboard size={28}/> }><SliderManager api={api}/></AdminToolWindow>
+        <AdminToolWindow title="Sayt sahifalari" toolKey="pages" icon={<Pencil size={28}/> }><PageManager api={api} onChanged={refreshPages}/></AdminToolWindow>
+        <AdminToolWindow title="Premium tariflar" toolKey="premium" icon={<Crown size={28}/> }><AdminPayments/></AdminToolWindow>
+        <AdminToolWindow title="CLICK va kino do‘koni" toolKey="store" icon={<ShoppingBag size={28}/> }><AdminStore api={api} movies={movies}/></AdminToolWindow>
+        <AdminToolWindow title="Foydalanuvchilar" toolKey="users" icon={<UserRound size={28}/> }><AdminManagement api={api} currentUser={user}/></AdminToolWindow>
+        <AdminToolWindow title="Admin xavfsizligi" toolKey="security" icon={<ShieldCheck size={28}/> }><AdminSecurity api={api} currentUser={user}/></AdminToolWindow>
     </main>;
 }
 function GoogleProfileSetup() { const { user, setUser } = useAuth(); return user?.authProvider === 'google' ? <CompleteGoogleProfile api={api} user={user} setUser={setUser}/> : <Navigate to="/profile" replace/> }

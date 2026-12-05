@@ -8,27 +8,39 @@ import './HomeSlider.css';
 
 const api = axios.create({ baseURL: '/api', withCredentials: true });
 const isAdultMovie = m => m.ageRestricted || m.category === 'kattalar';
+export const SLIDER_STYLES = [['fade','Fade'],['slideLeft','Slide Left'],['slideRight','Slide Right'],['zoomIn','Zoom In'],['zoomOut','Zoom Out'],['blur','Blur Reveal'],['flip','Flip 3D'],['coverflow','Coverflow'],['cube','Cube 3D'],['cards','Cards'],['parallax','Parallax'],['vertical','Vertical']];
+const sliderMotion = {
+ fade: [{opacity:0},{opacity:1},{opacity:0}], slideLeft:[{opacity:0,x:110},{opacity:1,x:0},{opacity:0,x:-110}],slideRight:[{opacity:0,x:-110},{opacity:1,x:0},{opacity:0,x:110}],
+ zoomIn:[{opacity:0,scale:1.12},{opacity:1,scale:1},{opacity:0,scale:.96}],zoomOut:[{opacity:0,scale:.88},{opacity:1,scale:1},{opacity:0,scale:1.08}],
+ blur:[{opacity:0,filter:'blur(22px)'},{opacity:1,filter:'blur(0px)'},{opacity:0,filter:'blur(12px)'}],
+ flip:[{opacity:0,rotateY:65},{opacity:1,rotateY:0},{opacity:0,rotateY:-65}],coverflow:[{opacity:0,rotateY:30,x:160,scale:.86},{opacity:1,rotateY:0,x:0,scale:1},{opacity:0,rotateY:-30,x:-160,scale:.86}],
+ cube:[{opacity:0,rotateY:90,x:120},{opacity:1,rotateY:0,x:0},{opacity:0,rotateY:-90,x:-120}],
+ cards:[{opacity:0,y:90,scale:.88,rotateZ:5},{opacity:1,y:0,scale:1,rotateZ:0},{opacity:0,y:-60,scale:.9,rotateZ:-5}],
+ parallax:[{opacity:0,x:220,scale:1.09},{opacity:1,x:0,scale:1},{opacity:0,x:-220,scale:1.05}],
+ vertical:[{opacity:0,y:120},{opacity:1,y:0},{opacity:0,y:-120}]
+};
 
 export function HomeSlider({ fallback = null }) {
     const [movies, setMovies] = useState([]);
     const [active, setActive] = useState(0);
     const [paused, setPaused] = useState(false);
     const [loaded, setLoaded] = useState(false);
+    const [settings,setSettings]=useState({style:'fade',intervalSeconds:6,durationSeconds:.6,autoplay:true});
 
     useEffect(() => {
         let valid = true;
         api.get('/movies/home-slider')
-            .then(({ data }) => { if (valid) setMovies(data.movies || []); })
+            .then(({ data }) => { if (valid) {setMovies(data.movies || []);setSettings({style:data.style||'fade',intervalSeconds:data.intervalSeconds??6,durationSeconds:data.durationSeconds??.6,autoplay:data.autoplay!==false});} })
             .catch(() => { if (valid) setMovies([]); })
             .finally(() => { if (valid) setLoaded(true); });
         return () => { valid = false; };
     }, []);
 
     useEffect(() => {
-        if (paused || movies.length < 2) return undefined;
-        const timer = window.setInterval(() => setActive(i => (i + 1) % movies.length), 6000);
+        if (paused || !settings.autoplay || movies.length < 2) return undefined;
+        const timer = window.setInterval(() => setActive(i => (i + 1) % movies.length), settings.intervalSeconds * 1000);
         return () => window.clearInterval(timer);
-    }, [movies.length, paused]);
+    }, [movies.length, paused, settings.intervalSeconds, settings.autoplay]);
 
     const go = step => setActive(i => (i + step + movies.length) % movies.length);
     if (!loaded) return <section className="bey-slider-loading">Kinolar yuklanmoqda...</section>;
@@ -40,7 +52,7 @@ export function HomeSlider({ fallback = null }) {
         onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
         onFocus={() => setPaused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPaused(false); }}>
         <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={movie._id} className="bey-slider-slide" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .55 }}>
+            <motion.div key={movie._id} className="bey-slider-slide" initial={(sliderMotion[settings.style]||sliderMotion.fade)[0]} animate={(sliderMotion[settings.style]||sliderMotion.fade)[1]} exit={(sliderMotion[settings.style]||sliderMotion.fade)[2]} transition={{ duration: settings.durationSeconds, ease:'easeInOut' }}>
                 {art && <img className="bey-slider-image" src={art} alt="" loading={active === 0 ? 'eager' : 'lazy'} />}
                 <div className="bey-slider-shade" />
                 <div className="bey-slider-inner">
@@ -70,6 +82,8 @@ export function SliderManager({ api: adminApi = api }) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
+    const [style,setStyle]=useState('fade'),[intervalSeconds,setIntervalSeconds]=useState(6),[durationSeconds,setDurationSeconds]=useState(.6),[autoplay,setAutoplay]=useState(true);
+    const [settingsOriginal,setSettingsOriginal]=useState('');
 
     async function load() {
         setLoading(true); setError('');
@@ -77,7 +91,7 @@ export function SliderManager({ api: adminApi = api }) {
             const { data } = await adminApi.get('/admin/home-slider');
             setAvailable(data.availableMovies || []);
             setSelected(data.movieIds || []);
-            setOriginal(data.movieIds || []);
+            setOriginal(data.movieIds || []);setStyle(data.style||'fade');setIntervalSeconds(data.intervalSeconds??6);setDurationSeconds(data.durationSeconds??.6);setAutoplay(data.autoplay!==false);setSettingsOriginal(JSON.stringify([data.style||'fade',data.intervalSeconds??6,data.durationSeconds??.6,data.autoplay!==false]));
         } catch (err) { setError(err.response?.data?.error || 'Slider sozlamalari yuklanmadi'); }
         finally { setLoading(false); }
     }
@@ -97,15 +111,15 @@ export function SliderManager({ api: adminApi = api }) {
     async function save() {
         setSaving(true); setError('');
         try {
-            const { data } = await adminApi.put('/admin/home-slider', { movieIds: selected });
-            setSelected(data.movieIds); setOriginal(data.movieIds);
+            const { data } = await adminApi.put('/admin/home-slider', { movieIds: selected, style, intervalSeconds, durationSeconds, autoplay });
+            setSelected(data.movieIds); setOriginal(data.movieIds);setSettingsOriginal(JSON.stringify([style,intervalSeconds,durationSeconds,autoplay]));
             toast.success('Bosh sahifa slideri saqlandi');
         } catch (err) { setError(err.response?.data?.error || 'Slayderni saqlab bo‘lmadi'); }
         finally { setSaving(false); }
     }
     const byId = new Map(available.map(movie => [movie._id, movie]));
     const options = available.filter(movie => !selected.includes(movie._id) && !isAdultMovie(movie));
-    const changed = JSON.stringify(selected) !== JSON.stringify(original);
+    const changed = JSON.stringify(selected) !== JSON.stringify(original) || JSON.stringify([style,intervalSeconds,durationSeconds,autoplay]) !== settingsOriginal;
 
     return <section className="panel bey-slider-manager" id="home-slider-manager">
         <div className="bey-slider-manager-heading">
@@ -131,6 +145,12 @@ export function SliderManager({ api: adminApi = api }) {
                         <button type="button" className="bey-slider-remove" aria-label="Olib tashlash" title="Olib tashlash" onClick={() => remove(id)}><Trash2 size={16} /></button>
                     </div>;
                 })}</div>}
+            <div className="bey-slider-options">
+              <label className="field"><span>Slider animatsiyasi (12 xil)</span><select value={style} onChange={e=>setStyle(e.target.value)}>{SLIDER_STYLES.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+              <label className="field"><span>Almashish oralig‘i: {intervalSeconds} soniya</span><input type="range" min="2" max="30" value={intervalSeconds} onChange={e=>setIntervalSeconds(Number(e.target.value))}/></label>
+              <label className="field"><span>Animatsiya davomiyligi: {durationSeconds} soniya</span><input type="range" min="0.2" max="2" step="0.1" value={durationSeconds} onChange={e=>setDurationSeconds(Number(e.target.value))}/></label>
+              <label className="check"><input type="checkbox" checked={autoplay} onChange={e=>setAutoplay(e.target.checked)}/> Avtomatik aylanish</label>
+            </div>
             {error && <div className="error">{error}</div>}
             <button type="button" className="btn red" disabled={saving || !changed} onClick={save}><Save size={17} />{saving ? 'Saqlanmoqda...' : 'Slayderni saqlash'}</button>
         </>}

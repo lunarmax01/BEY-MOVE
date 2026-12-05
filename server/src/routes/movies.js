@@ -72,12 +72,12 @@ router.get('/home-slider', async (_req, res, next) => {
   try {
     const settings = await HomeSlider.findById('homepage').lean();
     const ids = (settings?.movieIds || []).slice(0, 7);
-    if (!ids.length) return res.json({ movies: [] });
+    if (!ids.length) return res.json({ movies: [], style: settings?.style || 'fade', intervalSeconds: settings?.intervalSeconds ?? 6, durationSeconds: settings?.durationSeconds ?? 0.6, autoplay: settings?.autoplay ?? true });
     const movies = await Movie.find({
       _id: { $in: ids }, published: true, ageRestricted: false,
     }).select('-videoPath -episodes -createdBy -downloadOptions.videoPath').lean();
     const byId = new Map(movies.map(movie => [String(movie._id), movie]));
-    return res.json({ movies: ids.map(id => byId.get(String(id))).filter(Boolean) });
+    return res.json({ movies: ids.map(id => byId.get(String(id))).filter(Boolean), style: settings?.style || 'fade', intervalSeconds: settings?.intervalSeconds ?? 6, durationSeconds: settings?.durationSeconds ?? 0.6, autoplay: settings?.autoplay ?? true });
   } catch (error) { next(error); }
 });
 
@@ -139,6 +139,26 @@ function streamMp4(req, res, relativeFile) {
   return createReadStream(filepath).pipe(res);
 }
 
+// HLS playlists and segments are intentionally PRIVATE (never static uploads).
+router.get('/:id/hls/master.m3u8',requireAuth,async(req,res,next)=>{try{
+ const movie=await Movie.findById(req.params.id);
+ if(!movie?.published||movie.category==='serial'||movie.processing?.status!=='READY')return res.sendStatus(404);
+ if(movie.ageRestricted&&!canSeeRestricted(req.user))return res.sendStatus(403);
+ if(!await canPlay(movie,req.user))return res.sendStatus(403);
+ const file=path.join(path.resolve(process.cwd(),process.env.UPLOAD_DIR||'./uploads'),'movie-media','processed',String(movie._id),'master.m3u8');
+ if(!existsSync(file))return res.sendStatus(404);
+ res.set({'Content-Type':'application/vnd.apple.mpegurl','Cache-Control':'private, no-store'});return res.sendFile(file);
+}catch(e){next(e)}});
+router.get('/:id/hls/:quality/:file',requireAuth,async(req,res,next)=>{try{
+ if(!['144p','240p','360p','480p','720p','1080p','4K'].includes(req.params.quality)||!(/^(index\.m3u8|part_\d{5}\.ts)$/.test(req.params.file)))return res.sendStatus(404);
+ const movie=await Movie.findById(req.params.id);
+ if(!movie?.published||movie.category==='serial'||movie.processing?.status!=='READY'||!movie.processing?.qualities?.includes(req.params.quality))return res.sendStatus(404);
+ if(movie.ageRestricted&&!canSeeRestricted(req.user))return res.sendStatus(403);
+ if(!await canPlay(movie,req.user))return res.sendStatus(403);
+ const file=path.join(path.resolve(process.cwd(),process.env.UPLOAD_DIR||'./uploads'),'movie-media','processed',String(movie._id),req.params.quality,req.params.file);
+ if(!existsSync(file))return res.sendStatus(404);
+ res.set({'Content-Type':req.params.file.endsWith('.ts')?'video/mp2t':'application/vnd.apple.mpegurl','Cache-Control':'private, no-store'});return res.sendFile(file);
+}catch(e){next(e)}});
 router.get('/:id/download/:quality', requireAuth, async(req,res,next)=>{try {
   const movie=await Movie.findById(req.params.id).select('+downloadOptions.videoPath');
   if (!movie?.published) return res.sendStatus(404);
@@ -173,7 +193,7 @@ router.post('/:id/playback-session', requireAuth, async (req, res, next) => {
     if (movie.ageRestricted && !canSeeRestricted(req.user)) return noAccess(res);
     if (!await canPlay(movie, req.user)) return res.status(403).json({ error: 'Bu video Premium foydalanuvchilar uchun' });
     if (!movie.videoPath) return res.status(404).json({ error: 'Video yuklanmagan' });
-    return res.json({ streamUrl: `/api/movies/${movie._id}/stream` });
+    return res.json({ streamUrl: `/api/movies/${movie._id}/stream`, hlsUrl: movie.processing?.status==='READY' ? `/api/movies/${movie._id}/hls/master.m3u8`:null, processing:movie.processing?.status||'NONE' });
   } catch (error) { next(error); }
 });
 

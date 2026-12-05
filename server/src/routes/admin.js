@@ -106,7 +106,8 @@ function uploadMiddleware(req, res, next) {
 
 import Movie from '../models/Movie.js';
 
-import HomeSlider from '../models/HomeSlider.js'; import User from '../models/User.js'; import Category from '../models/Category.js'; import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import HomeSlider from '../models/HomeSlider.js';
+import {scheduleVideo} from '../services/videoProcessor.js'; import User from '../models/User.js'; import Category from '../models/Category.js'; import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = Router(); router.use(requireAuth, requireAdmin);
 
@@ -177,6 +178,9 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
     }
 
     if (req.body.accessType === 'PURCHASE' && (!Number.isSafeInteger(Number(req.body.purchasePrice)) || Number(req.body.purchasePrice) <= 0 || Number(req.body.purchasePrice) > 1000000000)) throw new Error('Kino sotish narxi noto‘g‘ri');
+    let downloadPrices = {};
+    try {downloadPrices=JSON.parse(String(req.body.downloadPrices||'{}'));} catch {throw new Error('Sifat narxlari noto‘g‘ri')}
+    if (typeof downloadPrices!=='object'||!downloadPrices||Array.isArray(downloadPrices)||Object.entries(downloadPrices).some(([key,val])=>!['144p','240p','360p','480p','720p','1080p','4K'].includes(key)||!Number.isSafeInteger(Number(val))||Number(val)<0||Number(val)>1000000000)) throw new Error('Sifat narxlari noto‘g‘ri');
     const movie = await Movie.create({
 
       title: title.trim(),
@@ -207,10 +211,13 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
 
       published: false,
 
+      downloadPrices,
+      processing: {status: files.video ? 'QUEUED' : 'NONE'},
       createdBy: req.user._id,
 
     });
 
+    if (movie.videoPath) scheduleVideo(movie._id);
     return res.status(201).json({ movie: { ...movie.toObject(), videoPath: undefined, episodes: movie.episodes?.map(e => ({ ...e.toObject(), videoPath: undefined })) } });
 
   } catch (error) {
@@ -219,7 +226,7 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
 
     await cleanup(req);
 
-    if (/MP4|Rasm|Yil|narxi/.test(error.message)) return res.status(400).json({error:error.message});
+    if (/MP4|Rasm|Yil|narxi|Sifat/.test(error.message)) return res.status(400).json({error:error.message});
 
     next(error);
 
@@ -230,6 +237,9 @@ router.post('/movies', uploadMiddleware, async (req, res, next) => {
 router.patch('/movies/:id',async(req,res,next)=>{try{const keys=['title','description','genre','year','poster','banner','premium','featured','published'];const patch=Object.fromEntries(Object.entries(req.body||{}).filter(([k])=>keys.includes(k)));if(patch.published===true){const current=await Movie.findById(req.params.id).select('+episodes.videoPath');if(!current?.videoPath && !(current?.category === 'serial' && current.episodes?.some(e => e.published && e.videoPath)))return res.status(400).json({error:'Nashr qilishdan oldin kino videosini yoki kamida bitta nashr qilingan serial qismini yuklang'});}const movie=await Movie.findByIdAndUpdate(req.params.id,{$set:patch},{new:true,runValidators:true}).select('-videoPath -episodes.videoPath -downloadOptions.videoPath');if(!movie)return res.sendStatus(404);res.json({movie})}catch(e){next(e)}});
 
 // Kino turi va sotish narxi: server validatsiyasi majburiy.
+router.get('/movies/:id/processing',async(req,res,next)=>{try{const movie=await Movie.findById(req.params.id).select('title processing downloadOptions.quality downloadOptions.price');if(!movie)return res.sendStatus(404);res.json({processing:movie.processing,downloads:movie.downloadOptions.map(o=>({quality:o.quality,price:o.price}))})}catch(e){next(e)}});
+router.post('/movies/:id/reprocess',async(req,res,next)=>{try{const movie=await Movie.findById(req.params.id);if(!movie?.videoPath)return res.sendStatus(404);if(movie.category==='serial')return res.status(400).json({error:'Serial uchun alohida ishlov kerak'});await Movie.updateOne({_id:movie._id},{$set:{'processing.status':'QUEUED','processing.error':''}});scheduleVideo(movie._id);res.json({success:true})}catch(e){next(e)}});
+router.patch('/movies/:id/download-prices',async(req,res,next)=>{try{const prices=req.body?.prices;if(!prices||typeof prices!=='object'||Array.isArray(prices)||Object.entries(prices).some(([k,v])=>!['144p','240p','360p','480p','720p','1080p','4K'].includes(k)||!Number.isSafeInteger(v)||v<0||v>1000000000))return res.status(400).json({error:'Sifat narxlari noto‘g‘ri'});const movie=await Movie.findById(req.params.id).select('+downloadOptions.videoPath');if(!movie)return res.sendStatus(404);for(const [k,v] of Object.entries(prices)){movie.downloadPrices.set(k,v);const opt=movie.downloadOptions.find(o=>o.quality===k);if(opt)opt.price=v;}await movie.save();res.json({success:true,downloads:movie.downloadOptions.map(o=>({quality:o.quality,price:o.price}))})}catch(e){next(e)}});
 router.patch('/movies/:id/pricing', async(req,res,next)=>{try {
   const {accessType,purchasePrice}=req.body||{};
   if(!['FREE','PREMIUM','PURCHASE'].includes(accessType))return res.status(400).json({error:'Kirish turi noto‘g‘ri'});
@@ -243,7 +253,7 @@ const qualityUpload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>
 router.put('/movies/:id/download/:quality', (req,res,next)=>qualityUpload(req,res,e=>e?res.status(400).json({error:'Fayl yuklash xatosi yoki hajm limiti'}):next()),async(req,res,next)=>{
  let moved=null;
  try {
-  if(!['360p','480p','720p','1080p','4K'].includes(req.params.quality))return res.sendStatus(400);
+  if(!['144p','240p','360p','480p','720p','1080p','4K'].includes(req.params.quality))return res.sendStatus(400);
   const price=Number(req.body?.price);
   if(!Number.isSafeInteger(price)||price<0||price>1000000000)return res.status(400).json({error:'Narx noto‘g‘ri'});
   if(!req.file)return res.status(400).json({error:'Sifatga mos MP4 fayl yuklang'});
@@ -411,6 +421,7 @@ router.patch('/movies/:id/media', uploadMiddleware, async (req, res, next) => {
 
     await cleanup(req);
 
+    if(changed.videoPath) scheduleVideo(movie._id);
     return res.json({movie: {...movie.toObject(), videoPath: undefined, episodes: movie.episodes?.map(e => ({ ...e.toObject(), videoPath: undefined }))}});
 
   } catch (err) {
@@ -593,7 +604,7 @@ router.get('/home-slider', async (req, res, next) => {
 
       .sort({ createdAt: -1 }).limit(500).lean();
 
-    return res.json({ movieIds: (settings?.movieIds || []).map(String), availableMovies: all });
+    return res.json({ movieIds: (settings?.movieIds || []).map(String), availableMovies: all, style: settings?.style || 'fade', intervalSeconds: settings?.intervalSeconds ?? 6, durationSeconds: settings?.durationSeconds ?? 0.6, autoplay: settings?.autoplay ?? true });
 
   } catch (error) { next(error); }
 
@@ -604,6 +615,11 @@ router.put('/home-slider', async (req, res, next) => {
   try {
 
     const ids = req.body?.movieIds;
+    const style = String(req.body?.style || 'fade');
+    const intervalSeconds = Number(req.body?.intervalSeconds ?? 6);
+    const durationSeconds = Number(req.body?.durationSeconds ?? 0.6);
+    const autoplay = req.body?.autoplay !== false;
+    if (!['fade','slideLeft','slideRight','zoomIn','zoomOut','blur','flip','coverflow','cube','cards','parallax','vertical'].includes(style) || !Number.isFinite(intervalSeconds) || intervalSeconds < 2 || intervalSeconds > 30 || !Number.isFinite(durationSeconds) || durationSeconds < .2 || durationSeconds > 2) return res.status(400).json({error:'Slider sozlamalari noto‘g‘ri'});
 
     if (!Array.isArray(ids) || ids.length > 7 ||
 
@@ -629,11 +645,11 @@ router.put('/home-slider', async (req, res, next) => {
 
     const settings = await HomeSlider.findByIdAndUpdate('homepage', {
 
-      $set: { movieIds: ids, updatedBy: req.user._id },
+      $set: { movieIds: ids, style, intervalSeconds, durationSeconds, autoplay, updatedBy: req.user._id },
 
     }, { upsert: true, new: true, runValidators: true });
 
-    return res.json({ movieIds: settings.movieIds.map(String) });
+    return res.json({ movieIds: settings.movieIds.map(String), style: settings.style, intervalSeconds: settings.intervalSeconds, durationSeconds: settings.durationSeconds, autoplay: settings.autoplay });
 
   } catch (error) { next(error); }
 

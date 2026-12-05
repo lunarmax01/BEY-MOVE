@@ -4,12 +4,13 @@ import mongoose from 'mongoose';
 import Movie from '../models/Movie.js';
 import User from '../models/User.js';
 import StoreOrder from '../models/StoreOrder.js';
+import {publishAdminNotification} from '../services/adminNotifications.js';
 import StoreEntitlement from '../models/StoreEntitlement.js';
 import PaymentSettings from '../models/PaymentSettings.js';
 import { requireAuth, requireAdmin, isAdult } from '../middleware/auth.js';
 import { accessType, canPlay, canDownload } from '../services/storeAccess.js';
 const router = Router();
-const QUALITIES = new Set(['360p','480p','720p','1080p','4K']);
+const QUALITIES = new Set(['144p','240p','360p','480p','720p','1080p','4K']);
 const configured = () => Boolean(process.env.CLICK_SERVICE_ID && process.env.CLICK_MERCHANT_ID && process.env.CLICK_SECRET_KEY);
 const positive = n => Number.isSafeInteger(n) && n > 0 && n <= 1000000000;
 const response = (body, code, extra = {}) => ({ click_trans_id: body.click_trans_id, merchant_trans_id: body.merchant_trans_id, error: code, error_note: ({0:'Success','-1':'SIGN CHECK FAILED','-2':'Incorrect parameter amount','-3':'Action not found','-4':'Already paid','-5':'User does not exist','-6':'Transaction does not exist','-7':'Failed to update user','-8':'Error in request from Click','-9':'Transaction cancelled'})[code], ...extra });
@@ -115,6 +116,7 @@ router.post('/click/complete',async(req,res,next)=>{try {
     }
     fresh.status='PAID';fresh.paidAt=new Date();await fresh.save({session});
   })} finally {await session.endSession()}
+  await publishAdminNotification({eventKey:`CLICK_PAYMENT:${order._id}`,type:'CLICK_PAYMENT',title:'CLICK orqali yangi to‘lov',message:`${order.title} · ${order.amount.toLocaleString('uz-UZ')} so‘m · ${order.kind}`,target:`/admin?tool=store&order=${order._id}`,amount:order.amount,metadata:{orderId:String(order._id),kind:order.kind}});
   return res.json(response(b,0,{merchant_confirm_id:order.prepareId}));
 } catch(e){console.error('CLICK complete error:',e.message); next(e)} });
 function verifySign(b,complete){
